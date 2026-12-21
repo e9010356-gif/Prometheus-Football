@@ -16,11 +16,20 @@ both halves and for both teams:
   hull_area      area of the convex hull around the players, in m^2
                  ("surface area" in the literature); NaN with fewer than
                  3 players, 0 when they all stand on one line
+  line_height    distance of the back line (the 4 deepest outfield players,
+                 on average) from the team's own goal line, in meters
+  def_mid_gap    distance between the back line and the midfield
+  mid_att_gap    distance between the midfield and the attack (the 2 most
+                 advanced players). Lines are set by where the players stand
+                 in that frame, not by name, so position swaps are fine.
 """
 import numpy as np
 import pandas as pd
 
 COLLINEAR_EPS = 1e-9  # m^2: a cross product this small counts as "on one line" (rounding noise)
+OWN_GOAL_X = -52.5    # own goal line in the team's own view (normalize_direction)
+BACK_LINE = 4         # the 4 deepest outfield players form the back line
+FRONT_LINE = 2        # the 2 most advanced form the attack; everybody in between is midfield
 
 
 def outfield_rows(df, team, goalkeeper):
@@ -94,6 +103,32 @@ def hull_areas(xs, ys):
     return area
 
 
+def line_metrics(xs):
+    """Back line height and the gaps between the three lines, for every frame at once.
+
+    xs: x values with shape (frames, slots), NaN where a slot is empty.
+    Returns line_height, def_mid_gap, mid_att_gap (NaN when a frame has too
+    few players for three lines).
+    """
+    xs = np.sort(xs, axis=1)                  # deepest player first; empty slots (NaN) go last
+    n = (~np.isnan(xs)).sum(axis=1)[:, None]  # players in each frame, as a column
+    rank = np.arange(xs.shape[1])             # 0 = deepest, 1 = next, ...
+    back = (rank < BACK_LINE) & (rank < n)
+    front = (rank >= n - FRONT_LINE) & (rank < n)
+    mid = (rank >= BACK_LINE) & (rank < n - FRONT_LINE)
+
+    def line_x(mask):
+        """Average x of the players in one line, per frame."""
+        return np.where(mask, xs, 0.0).sum(axis=1) / np.maximum(mask.sum(axis=1), 1)
+
+    back_x, mid_x, front_x = line_x(back), line_x(mid), line_x(front)
+    too_few = n[:, 0] < BACK_LINE + FRONT_LINE + 1  # no midfield left
+    line_height = np.where(too_few, np.nan, back_x - OWN_GOAL_X)
+    def_mid_gap = np.where(too_few, np.nan, mid_x - back_x)
+    mid_att_gap = np.where(too_few, np.nan, front_x - mid_x)
+    return line_height, def_mid_gap, mid_att_gap
+
+
 def shape_series(df, team, goalkeeper):
     """Return a DataFrame indexed by frame with the team's shape metrics."""
     players = outfield_rows(df, team, goalkeeper)
@@ -119,6 +154,9 @@ def shape_series(df, team, goalkeeper):
     # Hull area of all frames in one go; the grid rows are in the same frame order as out.
     xs, ys = frame_arrays(players)
     out["hull_area"] = hull_areas(xs, ys)
+
+    # Lines (Day 11): back line height and the gaps between the lines.
+    out["line_height"], out["def_mid_gap"], out["mid_att_gap"] = line_metrics(xs)
 
     return out
 
@@ -154,5 +192,7 @@ if __name__ == "__main__":
 
         print("Average per half (phases mixed until Day 17):")
         print(shape.groupby("period")[columns].mean().round(2).to_string())
+        print("Lines per half (back line from own goal line, gaps between lines):")
+        print(shape.groupby("period")[["line_height", "def_mid_gap", "mid_att_gap"]].mean().round(2).to_string())
         print("Frames with 11 outfield players (substitutions):", int((shape["n_players"] == 11).sum()))
         print("Frames without a hull area:", int(shape["hull_area"].isna().sum()))
