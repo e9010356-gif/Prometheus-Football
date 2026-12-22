@@ -9,15 +9,13 @@ import os
 
 import matplotlib.pyplot as plt
 
-from goalkeeper import goalkeeper_series
-from main import mmss
-from metrica_adapter import AWAY_GK, AWAY_PATH, FPS, HOME_GK, HOME_PATH, load_match
-from pitch import GOAL_AREA_DEPTH, PENALTY_AREA_DEPTH
-from plot_two_halves import AWAY_COLOR, HOME_COLOR
-from schema import normalize_direction
+from prometheus.display import AWAY_COLOR, FIG_DIR, HOME_COLOR, mmss
+from prometheus.goalkeeper import goalkeeper_series
+from prometheus.metrica_adapter import AWAY_GK, AWAY_PATH, FPS, HOME_GK, HOME_PATH, load_match
+from prometheus.pitch import GOAL_AREA_DEPTH, PENALTY_AREA_DEPTH
+from prometheus.schema import normalize_direction
 
 WINDOW = 60 * FPS  # 1 minute
-FIG_DIR = "figures"
 PANELS = [  # (column, axis label)
     ("gk_depth", "Goalkeeper (m)\nfrom own goal line"),
     ("last_defender_depth", "Last defender (m)\nfrom own goal line"),

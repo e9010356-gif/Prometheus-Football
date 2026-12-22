@@ -16,20 +16,14 @@ from matplotlib.colors import to_rgba
 from matplotlib.patches import Circle, Polygon, Rectangle
 from scipy.spatial import ConvexHull
 
-from metrica_adapter import AWAY_GK, AWAY_PATH, HOME_GK, HOME_PATH, load_match
-from pitch import draw_pitch
-from plot_two_halves import AWAY_COLOR, HOME_COLOR
-from schema import BALL, normalize_direction
-from shape import outfield_rows, shape_series
+from prometheus.display import AWAY_COLOR, FIG_DIR, HOME_COLOR, mmss
+from prometheus.metrica_adapter import AWAY_GK, AWAY_PATH, HOME_GK, HOME_PATH, load_match
+from prometheus.pitch import draw_pitch
+from prometheus.schema import BALL, normalize_direction
+from prometheus.shape import outfield_rows, shape_series
 
 SEED = 10      # any number works; the same number gives the same frames
 N_FRAMES = 3
-FIG_DIR = "figures"
-
-
-def mmss(seconds):
-    """Seconds -> 'mm:ss', e.g. 754.4 -> '12:34' (same as in main.py)."""
-    return f"{int(seconds // 60):02d}:{int(seconds % 60):02d}"
 
 
 def shoelace_area(corners):

@@ -10,12 +10,10 @@ import os
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from metrica_adapter import AWAY_GK, AWAY_PATH, HOME_GK, HOME_PATH, load_match
-from pitch import HALF_LENGTH, HALF_WIDTH, draw_pitch
-from plot_two_halves import AWAY_COLOR, HOME_COLOR
-from schema import BALL, attack_direction, normalize_direction
-
-FIG_DIR = "figures"
+from prometheus.display import AWAY_COLOR, FIG_DIR, HOME_COLOR
+from prometheus.metrica_adapter import AWAY_GK, AWAY_PATH, HOME_GK, HOME_PATH, load_match
+from prometheus.pitch import HALF_LENGTH, HALF_WIDTH, draw_pitch
+from prometheus.schema import BALL, attack_direction, normalize_direction
 
 
 def average_positions(match):

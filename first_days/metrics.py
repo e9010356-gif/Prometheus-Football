@@ -1,5 +1,5 @@
 import pandas as pd
-from metrica_adapter import load_tracking, filter_time, PITCH_LENGTH
+from prometheus.metrica_adapter import load_tracking, filter_time, PITCH_LENGTH
 
 GOALKEEPER = "Player11"
 DATA_PATH = "data/raw/Sample_Game_1_RawTrackingData_Home_Team.csv"

@@ -15,16 +15,14 @@ import os
 
 import matplotlib.pyplot as plt
 
-from main import mmss
-from metrica_adapter import AWAY_GK, AWAY_PATH, HOME_GK, HOME_PATH, load_match
-from pitch import HALF_LENGTH, draw_pitch
-from plot_two_halves import AWAY_COLOR, HOME_COLOR
-from schema import BALL, normalize_direction
-from shape import BACK_LINE, outfield_rows
-from team_metrics import match_metrics
-from time_windows import WINDOWS, noise_floor, window_means
+from prometheus.display import AWAY_COLOR, FIG_DIR, HOME_COLOR, mmss
+from prometheus.metrica_adapter import AWAY_GK, AWAY_PATH, GOALKEEPERS, HOME_GK, HOME_PATH, load_match
+from prometheus.pitch import HALF_LENGTH, draw_arrow, draw_pitch
+from prometheus.schema import BALL, normalize_direction
+from prometheus.shape import BACK_LINE, outfield_rows
+from prometheus.team_metrics import match_metrics
+from prometheus.time_windows import WINDOWS, noise_floor, window_means
 
-FIG_DIR = "figures"
 LINE_HEIGHTS = (60, 20)  # figure 1: one moment with a high back line, one with a deep back line (m)
 WINDOW_STYLE = {1: ("#ee9a9a", 1.2), 3: ("#d93a3a", 1.6), 5: ("#7d1416", 2.4)}  # minutes: (color, line width)
 PANELS = [  # (column, axis label, y range in meters)
@@ -38,14 +36,6 @@ def pick_frames(home, ball_visible):
     average = home["line_opp_gap"].mean()
     usual = home[((home["line_opp_gap"] - average).abs() < 0.1) & ball_visible]
     return [(usual["line_height"] - height).abs().idxmin() for height in LINE_HEIGHTS]
-
-
-def arrow(ax, x1, x2, y, text, color):
-    """Double arrow along the pitch with its length written above it."""
-    ax.annotate("", xy=(x2, y), xytext=(x1, y),
-                arrowprops=dict(arrowstyle="<->", color=color, linewidth=2), zorder=6)
-    ax.text((x1 + x2) / 2, y + 1.2, text, color=color, ha="center", fontsize=11,
-            fontweight="bold", zorder=7)
 
 
 def draw_moment(ax, rows, metrics):
@@ -68,14 +58,14 @@ def draw_moment(ax, rows, metrics):
     ax.axvline(back_x, color="gold", linestyle="--", linewidth=1.5, zorder=2)
     ax.axvline(centre_x, color=AWAY_COLOR, linestyle="--", linewidth=1.5, zorder=2)
     ax.plot(centre_x, away["y"].mean(), "X", color=AWAY_COLOR, markeredgecolor="black", markersize=15, zorder=6)
-    arrow(ax, -HALF_LENGTH, back_x, 30, f"{metrics['line_height']:.1f} m", "white")
-    arrow(ax, back_x, centre_x, -31, f"{metrics['line_opp_gap']:.1f} m", "white")
+    draw_arrow(ax, -HALF_LENGTH, back_x, 30, f"{metrics['line_height']:.1f} m", "white", fontsize=11)
+    draw_arrow(ax, back_x, centre_x, -31, f"{metrics['line_opp_gap']:.1f} m", "white", fontsize=11)
 
 
 if __name__ == "__main__":
     print("Loading the match and computing every metric for both teams...", flush=True)
     match = load_match(HOME_PATH, AWAY_PATH)
-    home = match_metrics(match, {"home": HOME_GK, "away": AWAY_GK})["home"]
+    home = match_metrics(match, GOALKEEPERS)["home"]
     os.makedirs(FIG_DIR, exist_ok=True)
 
     # Figure 1: the same gap at two very different back line heights.

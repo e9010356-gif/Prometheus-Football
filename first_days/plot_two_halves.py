@@ -1,15 +1,9 @@
 import matplotlib.pyplot as plt
 import pandas as pd
-from metrica_adapter import load_tracking, filter_time
+from prometheus.display import AWAY_COLOR, HOME_COLOR
+from prometheus.metrica_adapter import AWAY_GK, AWAY_PATH, HOME_GK, HOME_PATH, filter_time, load_tracking
 from metrics import get_outfield_players
-from pitch import draw_pitch
-
-HOME_PATH = "data/raw/Sample_Game_1_RawTrackingData_Home_Team.csv"
-AWAY_PATH = "data/raw/Sample_Game_1_RawTrackingData_Away_Team.csv"
-HOME_GK = "Player11"
-AWAY_GK = "Player25"
-HOME_COLOR = "red"
-AWAY_COLOR = "deepskyblue"
+from prometheus.pitch import draw_pitch
 
 
 def draw_team(ax, row, players, goalkeeper, color):

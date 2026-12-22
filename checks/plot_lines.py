@@ -8,13 +8,12 @@ import os
 
 import matplotlib.pyplot as plt
 
-from metrica_adapter import AWAY_GK, AWAY_PATH, FPS, HOME_GK, HOME_PATH, load_match
-from plot_two_halves import AWAY_COLOR, HOME_COLOR
-from schema import normalize_direction
-from shape import shape_series
+from prometheus.display import AWAY_COLOR, FIG_DIR, HOME_COLOR
+from prometheus.metrica_adapter import AWAY_GK, AWAY_PATH, FPS, HOME_GK, HOME_PATH, load_match
+from prometheus.schema import normalize_direction
+from prometheus.shape import shape_series
 
 WINDOW = 60 * FPS  # 1 minute
-FIG_DIR = "figures"
 PANELS = [  # (column, axis label)
     ("line_height", "Back line (m)\nfrom own goal line"),
     ("def_mid_gap", "Back line to\nmidfield (m)"),

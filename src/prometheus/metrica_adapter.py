@@ -1,5 +1,7 @@
+"""Metrica Sports files -> the common data format (schema.py), in meters."""
 import pandas as pd
-from schema import BALL, COLUMNS, validate
+
+from prometheus.schema import BALL, COLUMNS
 
 PITCH_LENGTH = 105.0  # meters (x axis)
 PITCH_WIDTH = 68.0    # meters (y axis)
@@ -10,6 +12,7 @@ HOME_PATH = "data/raw/Sample_Game_1_RawTrackingData_Home_Team.csv"
 AWAY_PATH = "data/raw/Sample_Game_1_RawTrackingData_Away_Team.csv"
 HOME_GK = "Player11"
 AWAY_GK = "Player25"
+GOALKEEPERS = {"home": HOME_GK, "away": AWAY_GK}
 
 
 def load_tracking(path):
@@ -112,37 +115,3 @@ def to_common_schema(home, away):
 def load_match(home_path, away_path):
     """Load both Metrica files and return the whole match in the common schema."""
     return to_common_schema(load_tracking(home_path), load_tracking(away_path))
-
-
-if __name__ == "__main__":
-    home = load_tracking(HOME_PATH)
-    away = load_tracking(AWAY_PATH)
-    match = to_common_schema(home, away)
-    validate(match)
-    print(f"Common schema: {len(match):,} rows x {len(match.columns)} columns, validate OK")
-    print(match[match["frame"] == 1].to_string())
-
-    # Check 1: every player position of the wide tables became exactly one row.
-    wide_positions = 0
-    for df in (home, away):
-        x_cols = [c for c in df.columns if c.startswith("Player") and c.endswith("_x")]
-        wide_positions += int(df[x_cols].notna().sum().sum())
-    long_positions = int((match["team"] != BALL).sum())
-    print(f"Player positions -> wide tables: {wide_positions:,} | common schema: {long_positions:,}")
-
-    ball = match[match["team"] == BALL]
-    print(f"Ball rows: {len(ball):,} (frames: {len(home):,}), visible in {ball['is_visible'].mean():.1%}")
-
-    # Check 2: Day 4 numbers again (home outfield players, first 60 s),
-    # now with groupby on the long table instead of a loop over frames.
-    window = match[
-        (match["period"] == 1) & (match["timestamp"] <= 60)
-        & (match["team"] == "home") & (match["player_id"] != HOME_GK)
-    ]
-    by_frame = window.groupby("frame")
-    depth = by_frame["x"].max() - by_frame["x"].min()
-    width = by_frame["y"].max() - by_frame["y"].min()
-    print("Frames:", len(depth))
-    print(f"First frame -> depth: {depth.iloc[0]:.2f} m, width: {width.iloc[0]:.2f} m")
-    print(f"Depth  avg/min/max: {depth.mean():.2f} / {depth.min():.2f} / {depth.max():.2f}")
-    print(f"Width  avg/min/max: {width.mean():.2f} / {width.min():.2f} / {width.max():.2f}")

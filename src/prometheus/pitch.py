@@ -77,7 +77,9 @@ def draw_pitch(ax=None, line_color="white", pitch_color="#3a7d44"):
     return ax
 
 
-if __name__ == "__main__":
-    ax = draw_pitch()
-    ax.set_title("Pitch check - 105 x 68 m, origin = centre spot")
-    plt.show()
+def draw_arrow(ax, x1, x2, y, text, color, fontsize=10):
+    """Double arrow along the pitch, from x1 to x2 at height y, with its length written above it."""
+    ax.annotate("", xy=(x2, y), xytext=(x1, y),
+                arrowprops=dict(arrowstyle="<->", color=color, linewidth=2), zorder=6)
+    ax.text((x1 + x2) / 2, y + 1.2, text, color=color, ha="center", fontsize=fontsize,
+            fontweight="bold", zorder=7)

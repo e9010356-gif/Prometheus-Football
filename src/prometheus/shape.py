@@ -1,7 +1,7 @@
 """Team shape metrics on the common schema (Day 10).
 
 One row per frame for one team, outfield players only (the goalkeeper has
-his own metrics in metrics.py). Call it on normalize_direction(match, gk),
+his own metrics in goalkeeper.py). Call it on normalize_direction(match, gk),
 so the team attacks to the right and the numbers mean the same thing in
 both halves and for both teams:
 
@@ -159,40 +159,3 @@ def shape_series(df, team, goalkeeper):
     out["line_height"], out["def_mid_gap"], out["mid_att_gap"] = line_metrics(xs)
 
     return out
-
-
-if __name__ == "__main__":
-    import time
-
-    from metrica_adapter import AWAY_GK, AWAY_PATH, HOME_GK, HOME_PATH, load_match
-    from schema import normalize_direction
-
-    print("Loading the match...", flush=True)
-    start = time.perf_counter()
-    match = load_match(HOME_PATH, AWAY_PATH)
-    print(f"Loaded {len(match):,} rows in {time.perf_counter() - start:.1f} s")
-    columns = ["centroid_x", "centroid_y", "stretch_index", "hull_area", "depth", "width"]
-
-    for team, gk in (("home", HOME_GK), ("away", AWAY_GK)):
-        print(f"\n{team}: computing shape metrics for every frame...", flush=True)
-        view = normalize_direction(match, gk)  # this team attacks to the right
-        start = time.perf_counter()
-        shape = shape_series(view, team, gk)
-        seconds = time.perf_counter() - start
-        print(f"{team}: {len(shape):,} frames in {seconds:.1f} s")
-
-        if team == "home":
-            # Check: the Day 4 numbers (first 60 s) must come out unchanged.
-            first = shape[(shape["period"] == 1) & (shape["timestamp"] <= 60)]
-            print(f"Day 4 check, first 60 s: {len(first)} frames | first frame depth "
-                  f"{first['depth'].iloc[0]:.2f}, width {first['width'].iloc[0]:.2f}")
-            print(f"  depth avg/min/max {first['depth'].mean():.2f} / {first['depth'].min():.2f} / "
-                  f"{first['depth'].max():.2f} | width avg/min/max {first['width'].mean():.2f} / "
-                  f"{first['width'].min():.2f} / {first['width'].max():.2f}")
-
-        print("Average per half (phases mixed until Day 17):")
-        print(shape.groupby("period")[columns].mean().round(2).to_string())
-        print("Lines per half (back line from own goal line, gaps between lines):")
-        print(shape.groupby("period")[["line_height", "def_mid_gap", "mid_att_gap"]].mean().round(2).to_string())
-        print("Frames with 11 outfield players (substitutions):", int((shape["n_players"] == 11).sum()))
-        print("Frames without a hull area:", int(shape["hull_area"].isna().sum()))

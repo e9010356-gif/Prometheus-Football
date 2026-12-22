@@ -1,10 +1,10 @@
 import os
 import matplotlib.pyplot as plt
 
-from metrica_adapter import load_tracking, filter_time
+from prometheus.metrica_adapter import load_tracking, filter_time
 from metrics import (DATA_PATH, get_outfield_players, team_shape,
                      own_goal_x, goalkeeper_distance)
-from pitch import GOAL_AREA_DEPTH, PENALTY_SPOT_DISTANCE, PENALTY_AREA_DEPTH
+from prometheus.pitch import GOAL_AREA_DEPTH, PENALTY_SPOT_DISTANCE, PENALTY_AREA_DEPTH
 
 GOALKEEPER = "Player11"
 FIG_DIR = "figures"

@@ -12,20 +12,15 @@ import os
 import matplotlib.pyplot as plt
 import numpy as np
 
-from metrica_adapter import AWAY_GK, AWAY_PATH, HOME_GK, HOME_PATH, load_match
-from pitch import HALF_LENGTH, draw_pitch
-from schema import BALL, normalize_direction
-from shape import BACK_LINE, FRONT_LINE, outfield_rows, shape_series
+from prometheus.display import FIG_DIR, mmss
+from prometheus.metrica_adapter import AWAY_PATH, HOME_GK, HOME_PATH, load_match
+from prometheus.pitch import HALF_LENGTH, draw_arrow, draw_pitch
+from prometheus.schema import BALL, normalize_direction
+from prometheus.shape import BACK_LINE, FRONT_LINE, outfield_rows, shape_series
 
 SEED = 10      # the same frames as check_shape.py
 N_FRAMES = 3
-FIG_DIR = "figures"
 LINE_COLORS = {"back": "gold", "mid": "orange", "front": "red"}
-
-
-def mmss(seconds):
-    """Seconds -> 'mm:ss' (same as in main.py)."""
-    return f"{int(seconds // 60):02d}:{int(seconds % 60):02d}"
 
 
 def split_lines(players):
@@ -35,14 +30,6 @@ def split_lines(players):
     return {"back": players.iloc[:BACK_LINE],
             "mid": players.iloc[BACK_LINE:n - FRONT_LINE],
             "front": players.iloc[n - FRONT_LINE:]}
-
-
-def arrow(ax, x1, x2, y, text, color):
-    """Double arrow along the pitch length with its length written above it."""
-    ax.annotate("", xy=(x2, y), xytext=(x1, y),
-                arrowprops=dict(arrowstyle="<->", color=color, linewidth=2), zorder=6)
-    ax.text((x1 + x2) / 2, y + 1.2, text, color=color, ha="center", fontsize=10,
-            fontweight="bold", zorder=7)
 
 
 if __name__ == "__main__":
@@ -85,9 +72,9 @@ if __name__ == "__main__":
         ball = rows[(rows["team"] == BALL) & rows["is_visible"]]
         ax.scatter(ball["x"], ball["y"], s=60, color="white", edgecolors="black", zorder=7)
 
-        arrow(ax, -HALF_LENGTH, line_x["back"], 30, f"{s['line_height']:.1f} m", "white")
-        arrow(ax, line_x["back"], line_x["mid"], -30, f"{s['def_mid_gap']:.1f} m", "gold")
-        arrow(ax, line_x["mid"], line_x["front"], -30, f"{s['mid_att_gap']:.1f} m", "orange")
+        draw_arrow(ax, -HALF_LENGTH, line_x["back"], 30, f"{s['line_height']:.1f} m", "white")
+        draw_arrow(ax, line_x["back"], line_x["mid"], -30, f"{s['def_mid_gap']:.1f} m", "gold")
+        draw_arrow(ax, line_x["mid"], line_x["front"], -30, f"{s['mid_att_gap']:.1f} m", "orange")
         ax.set_title(f"Period {period}, {mmss(t)} (frame {frame})\n"
                      f"back line {s['line_height']:.1f} m from own goal, gaps "
                      f"{s['def_mid_gap']:.1f} m and {s['mid_att_gap']:.1f} m", fontsize=10)

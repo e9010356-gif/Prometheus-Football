@@ -11,24 +11,18 @@ import os
 
 import matplotlib.pyplot as plt
 
-from metrica_adapter import AWAY_GK, AWAY_PATH, FPS, HOME_GK, HOME_PATH, load_match
-from plot_two_halves import AWAY_COLOR, HOME_COLOR
-from schema import normalize_direction
-from shape import shape_series
+from prometheus.display import AWAY_COLOR, FIG_DIR, HOME_COLOR, mmss
+from prometheus.metrica_adapter import AWAY_GK, AWAY_PATH, FPS, HOME_GK, HOME_PATH, load_match
+from prometheus.schema import normalize_direction
+from prometheus.shape import shape_series
 
-WINDOW = 60 * FPS  # 1 minute = 1500 rows (Metrica has every frame; Day 13: windows done properly)
-FIG_DIR = "figures"
+WINDOW = 60 * FPS  # 1 minute, centered: only for the picture (time_windows.py looks back only)
 PANELS = [  # (column, axis label)
     ("centroid_x", "Block height (m)\n+ = opponent half"),
     ("centroid_y", "Flank (m)\n+ = left, - = right"),
     ("stretch_index", "Stretch index (m)\nsmall = compact"),
     ("hull_area", "Hull area (m²)"),
 ]
-
-
-def mmss(seconds):
-    """Seconds -> 'mm:ss' (same as in main.py)."""
-    return f"{int(seconds // 60):02d}:{int(seconds % 60):02d}"
 
 
 if __name__ == "__main__":

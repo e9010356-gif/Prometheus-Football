@@ -10,8 +10,6 @@ Coordinates: meters, origin (0, 0) = centre spot, x to the right
 pitch; analysis code calls normalize_direction() so that one chosen team
 always attacks to the right.
 """
-import numpy as np
-import pandas as pd
 
 COLUMNS = ["period", "frame", "timestamp", "team", "player_id",
            "x", "y", "confidence", "is_visible"]
@@ -43,7 +41,7 @@ def attack_direction(df, goalkeeper):
 
     +1 = the team attacks to the right (+x) in that period, -1 = to the left.
     The goalkeeper stays near his own goal, so the sign of his average x
-    tells which goal he defends (same idea as own_goal_x in metrics.py).
+    tells which goal he defends (same idea as own_goal_x in first_days/metrics.py).
     """
     gk = df[(df["player_id"] == goalkeeper) & df["is_visible"]]
     mean_x = gk.groupby("period")["x"].mean()
@@ -70,28 +68,3 @@ def normalize_direction(df, goalkeeper):
     out["x"] = df["x"] * sign           # NaN * sign stays NaN: missing data stays missing
     out["y"] = df["y"] * sign
     return out
-
-
-if __name__ == "__main__":
-    # A tiny hand-made match: one frame per period, a goalkeeper, a left winger
-    # and a missing ball. The teams change sides at half-time.
-    rows = [
-        # period, frame, timestamp, team, player_id, x, y, confidence, is_visible
-        (1, 1, 0.04, "home", "GK", -50.0, 0.0, 1.0, True),
-        (1, 1, 0.04, "home", "LW", 20.0, 30.0, 1.0, True),    # left wing, attacking right
-        (1, 1, 0.04, BALL, BALL, np.nan, np.nan, 0.0, False),
-        (2, 2, 0.04, "home", "GK", 50.0, 0.0, 1.0, True),
-        (2, 2, 0.04, "home", "LW", -20.0, -30.0, 1.0, True),  # same spot, other half of the pitch
-        (2, 2, 0.04, BALL, BALL, np.nan, np.nan, 0.0, False),
-    ]
-    test = pd.DataFrame(rows, columns=COLUMNS)
-    print("validate:", validate(test))
-    print("attack direction:", attack_direction(test, "GK"))
-    print(normalize_direction(test, "GK")[["period", "player_id", "x", "y"]])
-
-    bad = test.copy()
-    bad.loc[1, "x"] = np.nan  # a visible player without a position
-    try:
-        validate(bad)
-    except ValueError as error:
-        print("validate caught:", error)
