@@ -152,6 +152,7 @@ Run everything from the project folder. In Windows PowerShell, type `curl.exe` i
 | `plot_goalkeeper.py` | Goalkeeper and last defender over the whole match |
 | `plot_windows.py` | 1-, 3- and 5-minute windows, and the gap to the opponents on the pitch |
 | `noise_floor.py` | How much every metric moves in normal play, for each window length |
+| `play_live.py` | Plays the recorded match as if it were live, second by second, and times it |
 
 `first_days/` keeps the scripts of the first week, written on the original wide Metrica table. `first_days/metrics.py` still serves as an independent check of the goalkeeper metrics.
 
