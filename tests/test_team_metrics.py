@@ -1,0 +1,114 @@
+"""Every metric of the tiny match has a value that can be worked out by hand."""
+import numpy as np
+import pandas as pd
+import pytest
+
+from prometheus.metrica_adapter import GOALKEEPERS
+from prometheus.shape import hull_areas, shape_series
+from prometheus.team_metrics import match_metrics
+
+EXPECTED = {
+    "home": {
+        "n_players": 10,
+        "depth": 30.0,           # from -30 to 0
+        "width": 30.0,           # from -15 to 15
+        "centroid_x": -18.0,     # (4 * -30 + 4 * -15 + 2 * 0) / 10
+        "centroid_y": 0.0,
+        "hull_area": 750.0,      # rectangle 15 x 30 + trapezoid 15 x (30 + 10) / 2
+        "line_height": 22.5,     # from -52.5 to -30
+        "def_mid_gap": 15.0,
+        "mid_att_gap": 15.0,
+        "gk_goal_distance": 2.5,
+        "gk_depth": 2.5,         # from -52.5 to -50
+        "last_defender_depth": 22.5,
+        "gk_gap": 20.0,
+        "line_opp_gap": 38.0,    # from -30 to the away centre, (4 * 20 + 4 * 5 + 2 * -10) / 10 = 8
+    },
+    "away": {                    # in the away team's own view everything is measured from x = 52.5
+        "n_players": 10,
+        "depth": 30.0,
+        "width": 30.0,
+        "centroid_x": -8.0,
+        "centroid_y": 0.0,
+        "hull_area": 750.0,
+        "line_height": 32.5,     # from 52.5 to 20
+        "def_mid_gap": 15.0,
+        "mid_att_gap": 15.0,
+        "gk_goal_distance": 2.5,
+        "gk_depth": 2.5,
+        "last_defender_depth": 32.5,
+        "gk_gap": 30.0,
+        "line_opp_gap": 38.0,    # from 20 to the home centre at -18
+    },
+}
+
+
+@pytest.mark.parametrize("team", ["home", "away"])
+@pytest.mark.parametrize("period", [1, 2])
+def test_metrics_worked_out_by_hand(tiny_match, team, period):
+    table = match_metrics(tiny_match, GOALKEEPERS)[team]
+    row = table[table["period"] == period].iloc[0]
+    for metric, value in EXPECTED[team].items():
+        assert row[metric] == pytest.approx(value), metric
+
+
+def test_stretch_index_is_the_average_distance_to_the_centre(tiny_match):
+    table = match_metrics(tiny_match, GOALKEEPERS)["home"]
+    home = tiny_match[(tiny_match["team"] == "home") & (tiny_match["period"] == 1)].iloc[1:]  # no goalkeeper
+    by_hand = [((x + 18) ** 2 + y ** 2) ** 0.5 for x, y in zip(home["x"], home["y"])]
+    assert table["stretch_index"].iloc[0] == pytest.approx(sum(by_hand) / 10)
+
+
+def test_a_push_up_of_the_back_line_shows_one_to_one(tiny_match):
+    before = match_metrics(tiny_match, GOALKEEPERS)["home"]
+    back = tiny_match["player_id"].astype(str).str.startswith("home_back")
+    direction = tiny_match["period"].map({1: 1, 2: -1})
+    tiny_match.loc[back, "x"] += 5 * direction[back]  # 5 m towards the opponents' goal
+    after = match_metrics(tiny_match, GOALKEEPERS)["home"]
+    assert (after["line_height"] - before["line_height"]).tolist() == pytest.approx([5, 5])
+    assert (after["line_opp_gap"] - before["line_opp_gap"]).tolist() == pytest.approx([-5, -5])
+
+
+def test_when_the_whole_game_moves_only_the_position_changes(tiny_match):
+    before = match_metrics(tiny_match, GOALKEEPERS)["home"]
+    tiny_match.loc[~tiny_match["player_id"].isin(GOALKEEPERS.values()), "x"] += 4  # both teams, same way
+    after = match_metrics(tiny_match, GOALKEEPERS)["home"]
+    assert (after["line_height"] - before["line_height"]).tolist() == pytest.approx([4, -4])
+    assert (after["line_opp_gap"] - before["line_opp_gap"]).tolist() == pytest.approx([0, 0])
+
+
+def test_estimated_positions_are_not_used(tiny_match):
+    # A hidden player may carry a guessed position, but no metric may use it (design rule: fresh data only).
+    guess = tiny_match["player_id"] == "home_back_-15"
+    tiny_match.loc[guess, ["x", "confidence", "is_visible"]] = [0.0, 0.2, False]
+    table = match_metrics(tiny_match, GOALKEEPERS)["home"]
+    assert table["n_players"].tolist() == [9, 9]
+    assert table["last_defender_depth"].tolist() == pytest.approx([22.5, 22.5])
+
+
+def test_a_hidden_goalkeeper_leaves_a_gap(tiny_match):
+    later = tiny_match[tiny_match["period"] == 1].assign(frame=3, timestamp=0.08)  # one more moment
+    later.loc[later["player_id"] == GOALKEEPERS["home"], "is_visible"] = False     # where he is not seen
+    match = pd.concat([tiny_match, later], ignore_index=True)
+    row = match_metrics(match, GOALKEEPERS)["home"].loc[3]
+    assert np.isnan(row["gk_depth"]) and np.isnan(row["gk_gap"])  # not filled in
+    assert row["last_defender_depth"] == pytest.approx(22.5)      # everything else is still measured
+
+
+def test_too_few_players_give_no_answer(tiny_match):
+    few = tiny_match[tiny_match["player_id"].isin([GOALKEEPERS["home"], "home_back_-15", "home_back_15"])]
+    shape = shape_series(few, "home", GOALKEEPERS["home"])
+    assert shape["hull_area"].isna().all()    # two points have no area
+    assert shape["line_height"].isna().all()  # and make no three lines
+
+
+def test_players_on_one_line_have_no_area():
+    assert hull_areas(np.array([[0.0, 10.0, 20.0]]), np.array([[0.0, 5.0, 10.0]]))[0] == 0
+
+
+def test_hull_area_is_the_same_as_scipy():
+    from scipy.spatial import ConvexHull
+    rng = np.random.default_rng(3)
+    xs, ys = rng.uniform(-50, 50, (200, 10)), rng.uniform(-34, 34, (200, 10))
+    scipy_areas = [ConvexHull(np.column_stack(frame)).volume for frame in zip(xs, ys)]  # 2D: volume = area
+    assert np.allclose(hull_areas(xs, ys), scipy_areas)
