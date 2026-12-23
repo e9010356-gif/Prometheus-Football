@@ -8,6 +8,8 @@ last 1, 3 or 5 minutes? The rules, so that it also works in a live match:
   - a window never crosses half-time
   - missing frames are not filled in; when less than half of the window has
     data there is no answer (NaN) instead of a guess
+  - with or without the ball (phases.py) a team spends only about a quarter of
+    the time each, so there a tenth of the window is enough: 30 s in 5 minutes
 
 What is in here:
   window_means()  the averages for a whole recorded match in one go
@@ -22,6 +24,7 @@ import pandas as pd
 
 WINDOWS = (1, 3, 5)   # minutes
 MIN_COVERAGE = 0.5    # share of the window that must have data
+PHASE_COVERAGE = 0.1  # the same for the tables of phases.py
 NOISE_SHARE = 0.95    # noise floor: 95% of the normal ups and downs are smaller
 
 
@@ -31,9 +34,9 @@ def frames_in(table, minutes):
     return round(minutes * 60 / seconds_per_frame)
 
 
-def window_means(table, columns, minutes):
+def window_means(table, columns, minutes, coverage=MIN_COVERAGE):
     """Average of each column over the last `minutes`, at every frame of the match."""
-    needed = round(MIN_COVERAGE * frames_in(table, minutes))
+    needed = round(coverage * frames_in(table, minutes))
     halves = []
     for _, half in table.groupby("period"):  # each half on its own: no window crosses half-time
         # Whole milliseconds, so that window edges are exact (0.1 + 0.2 != 0.3 with floats).
@@ -65,14 +68,14 @@ class LiveWindow:
         return self.total / len(self.values)
 
 
-def noise_floor(table, columns, minutes):
+def noise_floor(table, columns, minutes, coverage=MIN_COVERAGE):
     """How large are the changes that normal play produces all the time?
 
     At every moment: the average of the last window minus the average of the
     window just before it. 95% of these differences are smaller than the
     returned value (one per column), so a smaller "change" proves nothing.
     """
-    means = window_means(table, columns, minutes)
+    means = window_means(table, columns, minutes, coverage)
     before = means.groupby(table["period"]).shift(frames_in(table, minutes))
     both_full = table["timestamp"] >= 2 * minutes * 60  # two complete windows have been played
     return (means - before)[both_full].abs().quantile(NOISE_SHARE)
