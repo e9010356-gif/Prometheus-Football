@@ -13,7 +13,7 @@ The goal is not to put a label such as "4-3-3" on a team. It is to follow how th
 
 ## Status
 
-**V0, open Metrica Sports data. Week 2 of 6 done.**
+**V0, open Metrica Sports data. Week 3 of 6: events and possession phases.**
 
 Working now:
 - Metrica tracking loader: coordinates in meters, a clock that restarts in every period
@@ -21,11 +21,12 @@ Working now:
 - Direction normalization: the analyzed team attacks to the right in both halves
 - Team shape in every frame: depth, width, block height, flank, compactness (stretch index, convex hull area), back line height and the gaps between the lines
 - Goalkeeper in every frame: distance to his goal and to his last defender
+- Event data in its own common format: passes and pass accuracy, shots, goals and the score, on the same clock as the positions
 - Averages of the last 1, 3 and 5 minutes that only look back, so a live match gives the same numbers, and the normal ups and downs of every metric
 - No Python loop over frames: all 145,006 frames of the sample match, both teams, in a few seconds
 - One command for the whole pipeline (`main.py`), automatic tests, and every metric checked on a drawn pitch
 
-Next: possession phases from event data, with dead balls left out → a normal profile for each half → deviation score → change detection (CUSUM, EWMA, `ruptures`) → evidence report.
+Next: which team has the ball in every frame, and possession phases with dead balls left out → a normal profile for each half → deviation score → change detection (CUSUM, EWMA, `ruptures`) → evidence report.
 
 ## What it measures
 
@@ -55,6 +56,19 @@ The lines are set by where the players stand in each frame, not by their names, 
 ![Two moments with the same gap between the back line and the opponents](docs/images/day13_line_opp_gap.png)
 *Where the back line is on the pitch and how it stands relative to the play are two different questions. In these two moments the home back line (gold) is 40 m apart, but its distance to the opponents' centre (X) is the same 17.4 m.*
 
+From the event data, per half or as an average of the last minutes:
+
+| metric | column | meaning |
+|---|---|---|
+| passes | `passes`, `passes_complete`, `pass_accuracy` | balls a player had and played himself, and how many of them reached a teammate |
+| shots | `shots`, `shots_on_target` | on target = a goal or saved |
+| goals | `goals`, `score_timeline()` | every goal with the score after it; an own goal counts for the other team |
+
+A ball only counts as a pass when the player really had it. The first contact while cutting out an opponent's pass or in a duel is a *touch*: it reaches a teammate 47% of the time (a pass 78%), and 0.4 s earlier the tracked ball is still 5.0 m away from the player (a pass: 0.1 m, medians).
+
+![The move before the last goal, and all shots](docs/images/day15_events_on_pitch.png)
+*Left: the move before the 3–1, home attacks to the right. The arrows come from the event data, the white dots are the tracked ball. Right: all shots of the match.*
+
 ## First findings (Sample_Game_1)
 
 The home team won 3–1 and was ahead for almost the whole match. Possession phases are not separated yet and dead balls are still included, so these are first looks, not conclusions.
@@ -65,9 +79,14 @@ The home team won 3–1 and was ahead for almost the whole match. Possession pha
 - **The goalkeeper moves with his back line**: correlation 0.66 in the first minute and 0.92 up to 90 s; at 66 s he is 23 m from his goal line, outside the penalty area. Over the whole match, per half: home 0.83 and 0.67, away 0.89 and 0.80.
 - **Half to half**: the home team's last defender is 37.6 m from his goal line on average in the first half and 32.3 m in the second, and its goalkeeper is beyond the penalty area line in 32% of the frames in the first half and 17% in the second. The away team moves the other way (last defender 30.9 → 36.6 m). Measured from the opponents' centre, both back lines hardly changed (home 17.8 → 16.8 m, away 17.0 → 17.0 m): the play moved towards the home goal, and the lines moved with it.
 - **Normal play moves a lot.** Even as a 5-minute average, the home back line's distance from its own goal line changes by up to 15.4 m from one window to the next (95% of the time; away 15.1 m). Measured from the opponents' centre, the same line stays within 3.4 m, for both teams. This is not measurement jitter, which is only 1–2 mm from frame to frame; it is the game going up and down the pitch. A change only counts when it is larger than these normal ups and downs, or lasts long enough.
+- **The same passing, two different games.** In the five minutes before 40:00 in the first half, the home team completed 41 passes and the away team 2. The positions show the same moment without knowing about passes: as a 5-minute average, the home back line is at its highest of the whole match at 39:32. In the second half, 3–1 up, the home team passes just as much (55–8 in the five minutes before 34:47), but its back line stays at 41 m instead of 57 m, and 13% of these passes start in the last third of the pitch instead of 41%. The first spell looks like pressure, the second like keeping the ball. Events or positions alone would not tell them apart.
+- **Home pass accuracy goes up from 74% to 84%** from the first half to the second. The away team's 76% → 78% is too small to mean anything with about 220 passes per half.
 - **Without possession phases, block height mostly shows where the ball is.** The block heights of the two teams, each in its own view, mirror each other (correlation −0.98 over the whole match). Compactness is more team-specific: for hull area the correlation between the teams is only 0.20. In-possession and out-of-possession moments have to be separated.
 - **A higher back line opens up the team**: the higher the back line, the larger the gap between it and the midfield (correlation 0.43 home, 0.37 away). The lines are closer together when the back line drops.
 - **Most extreme values are dead balls.** Of 24 extreme values looked up in the event data (the smallest and largest value of six metrics, for both teams), 20 fall on corners, free kicks, goal kicks, goal celebrations or the end of a half. After each of the four goals, the gap between the scoring team's goalkeeper and its last defender jumps to 41–54 m (1-minute average; half averages 22–25 m): the outfield players celebrate far up the pitch while the goalkeeper stays near his goal. Dead balls will be left out before a normal profile is learned.
+
+![Completed passes and back line height as 5-minute averages](docs/images/day15_passes_and_line.png)
+*Average of the last 5 minutes. Top: completed passes per minute, from the event data. Bottom: back line height, from the positions. The marked moments are the most one-sided five minutes of passing in each half.*
 
 ![Home back line as 1-, 3- and 5-minute averages](docs/images/day13_windows.png)
 *Home back line, average of the last 1, 3 and 5 minutes, same scale in both rows. Top: distance from its own goal line. Bottom: distance to the opponents' centre; the two dips at about 2 and 13 minutes are goal celebrations.*
@@ -77,7 +96,9 @@ The home team won 3–1 and was ahead for almost the whole match. Possession pha
 
 ## Common data format
 
-Every input adapter (Metrica now; camera, phone and broadcast video later) produces the same long table, one row per object per frame. The analysis core reads only this table, so it does not depend on where the data came from.
+Every input adapter (Metrica now; camera, phone and broadcast video later) produces the same two tables. The analysis core reads only these, so it does not depend on where the data came from.
+
+**Positions**, one row per object per frame:
 
 | column | meaning |
 |---|---|
@@ -95,6 +116,32 @@ Every input adapter (Metrica now; camera, phone and broadcast video later) produ
 
 ![Average positions per half, raw and normalized](docs/images/day7_direction_check.png)
 *Average positions per half. Top: raw data, the teams change sides at half-time. Bottom: home team's view, home attacks to the right in both halves and every player stays on his flank (correlation of players' average y between halves: −0.89 raw, +0.89 normalized).*
+
+**Events**, one row per event, with the frames, the clock and the coordinates of the positions:
+
+| column | meaning |
+|---|---|
+| `period` | 1 or 2 |
+| `type`, `outcome` | what happened and how it ended (next table) |
+| `team`, `player_id`, `receiver_id` | who did it, and the teammate who got the ball |
+| `frame`, `timestamp`, `start_x`, `start_y` | the start |
+| `end_frame`, `end_timestamp`, `end_x`, `end_y` | the end: when and where the ball arrives |
+
+| type | meaning | outcomes |
+|---|---|---|
+| `pass` | the player had the ball and played it | `complete`, `incomplete`, `out` |
+| `touch` | first contact in a duel or while cutting out a pass | the same |
+| `clearance` | kicked away from danger, meant for nobody | the same |
+| `lost` | gone without a kick | `tackled`, `stopped` |
+| `shot` | an attempt on goal | `goal`, `saved`, `blocked`, `off_target` |
+| `own_goal` | `team` is the player's own team | `goal` |
+| `recovery` | the team wins the ball | `interception`, `tackle`, `save`, `block`, `loose_ball` |
+| `duel` | two players fight for the ball | `won`, `lost`, `even` |
+| `fouled` | the player is fouled | `free_kick` |
+| `restart` | the ball comes back into play | `kick_off`, `throw_in`, `free_kick`, `corner`, `penalty` |
+| `card` | the referee shows a card | `yellow`, `red` |
+
+In the sample match all 1,664 events with a position start exactly where the tracking data has that player in that frame (to within 0.62 m; Metrica rounds event positions to a hundredth of the pitch).
 
 ## Design rules
 
@@ -115,13 +162,14 @@ python -m venv .venv
 # Windows: .venv\Scripts\Activate.ps1    macOS/Linux: source .venv/bin/activate
 pip install -e ".[dev]"   # the engine, its libraries and pytest
 
-# Metrica Sample_Game_1 tracking data, about 33 MB per file
+# Metrica Sample_Game_1: tracking data (about 33 MB per file) and event data
 curl -L --create-dirs -o data/raw/Sample_Game_1_RawTrackingData_Home_Team.csv https://raw.githubusercontent.com/metrica-sports/sample-data/master/data/Sample_Game_1/Sample_Game_1_RawTrackingData_Home_Team.csv
 curl -L --create-dirs -o data/raw/Sample_Game_1_RawTrackingData_Away_Team.csv https://raw.githubusercontent.com/metrica-sports/sample-data/master/data/Sample_Game_1/Sample_Game_1_RawTrackingData_Away_Team.csv
+curl -L --create-dirs -o data/raw/Sample_Game_1_RawEventsData.csv https://raw.githubusercontent.com/metrica-sports/sample-data/master/data/Sample_Game_1/Sample_Game_1_RawEventsData.csv
 
-python main.py                  # the whole pipeline: load, check, measure, average
+python main.py                  # the whole pipeline: load, check, measure, average, count
 python -m pytest                # automatic tests
-python checks/plot_windows.py   # figures, for example 1-, 3- and 5-minute windows
+python checks/plot_events.py    # figures, for example passes and the back line over the match
 ```
 
 Run everything from the project folder. In Windows PowerShell, type `curl.exe` instead of `curl`. Figures are saved to `figures/`.
@@ -132,11 +180,13 @@ Run everything from the project folder. In Windows PowerShell, type `curl.exe` i
 
 | `src/prometheus/` | what it does |
 |---|---|
-| `metrica_adapter.py` | Metrica CSV → meters, per-period clock, common data format |
-| `schema.py` | Common data format: columns, schema check, attack direction, direction normalization |
+| `metrica_adapter.py` | Metrica tracking CSV → meters, per-period clock, common data format |
+| `metrica_events.py` | Metrica event CSV → common event format; decides what counts as a pass |
+| `schema.py` | Common data formats for positions and events: columns, checks, attack direction, direction normalization |
 | `shape.py` | Team shape in every frame: depth, width, centre, stretch index, hull area, back line and the gaps between the lines |
 | `goalkeeper.py` | Goalkeeper in every frame: distance to his goal, to his goal line and to his last defender |
 | `team_metrics.py` | All metrics of both teams in one table per team, plus the gap from the back line to the opponents' centre |
+| `event_metrics.py` | Passes, pass accuracy, shots, goals and the score from the events, per half and frame by frame |
 | `time_windows.py` | Averages of the last 1, 3 and 5 minutes (recorded or live) and the normal ups and downs of each metric |
 | `pitch.py`, `display.py` | 105 × 68 m pitch drawing, colours and small helpers |
 
@@ -151,6 +201,7 @@ Run everything from the project folder. In Windows PowerShell, type `curl.exe` i
 | `plot_lines.py` | Back line height and the gaps between the lines over the whole match |
 | `plot_goalkeeper.py` | Goalkeeper and last defender over the whole match |
 | `plot_windows.py` | 1-, 3- and 5-minute windows, and the gap to the opponents on the pitch |
+| `plot_events.py` | Events drawn over the tracked ball, all shots, and passes next to the back line over the whole match |
 | `noise_floor.py` | How much every metric moves in normal play, for each window length |
 | `play_live.py` | Plays the recorded match as if it were live, second by second, and times it |
 
@@ -158,11 +209,11 @@ Run everything from the project folder. In Windows PowerShell, type `curl.exe` i
 
 ## Roadmap
 
-- **V0** – open data (Metrica tracking now, event data next): the core engine
+- **V0** – open data (Metrica tracking and event data): the core engine
 - **V1** – fixed wide-angle tactical camera video
 - **V2** – phone camera, for lower leagues and academies
 - **V3** – TV broadcast, wide shots only
 
 ## Data
 
-Tracking data: [Metrica Sports sample data](https://github.com/metrica-sports/sample-data). Thanks to Metrica Sports for publishing it. The data is not included in this repository; the commands above download it. The findings above were also checked against Metrica's event data for the same match; event data becomes part of the code in week 3.
+Tracking and event data: [Metrica Sports sample data](https://github.com/metrica-sports/sample-data). Thanks to Metrica Sports for publishing it. The data is not included in this repository; the commands above download it.
