@@ -1,4 +1,4 @@
-"""Open play, set pieces, stoppages, the two phases and balls won, on small scenes.
+"""Open play, set pieces, stoppages, the two phases, balls won and turnovers, on small scenes.
 
 Twenty outfield players and two goalkeepers stand still, only the ball moves.
 A scene is the place of the ball in every frame, 25 frames per second, and
@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from prometheus.phases import balls_won, phase_tables, play_state
+from prometheus.phases import balls_won, phase_tables, play_state, spells, turnovers
 from prometheus.schema import BALL, COLUMNS, validate
 from prometheus.time_windows import PHASE_COVERAGE, window_means
 
@@ -212,10 +212,22 @@ def test_a_window_averages_only_the_moments_of_its_phase():
     assert early.iloc[:6000].isna().all()  # less than 30 s with the ball so far: no answer yet
 
 
-# ---------------------------------------------------------------- balls won
+# ---------------------------------------------------------------- balls won and turnovers
+
+def told(story):
+    """A match, who has the ball and the labels from a list of (seconds, who has the ball, label).
+
+    The ball goes 1 m per second to the right, so its place tells the time: x = 5 after 5 seconds.
+    """
+    match = scene([(i / 25, 1.0) for i in range(sum(seconds for seconds, _, _ in story) * 25)])
+    frames = pd.RangeIndex(1, match["frame"].max() + 1, name="frame")
+    owner = pd.Series([team for seconds, team, _ in story for _ in range(seconds * 25)], index=frames, dtype=object)
+    state = pd.Series([label for seconds, _, label in story for _ in range(seconds * 25)], index=frames)
+    return match, owner, state
+
 
 def test_a_ball_is_won_from_the_opponents_and_kept():
-    story = [  # (seconds, who has the ball, label)
+    match, owner, state = told([  # (seconds, who has the ball, label)
         (5, "home", "open play"),
         (4, "away", "open play"),   # won by away
         (1, "home", "open play"),   # only a touch ...
@@ -225,20 +237,62 @@ def test_a_ball_is_won_from_the_opponents_and_kept():
         (5, "away", "set piece"),   # neither is a header after a corner
         (4, "home", "open play"),   # won by home
         (2, "away", "open play"),   # not kept for 3 seconds
-    ]
-    match = scene([(i / 25, 1.0) for i in range(sum(seconds for seconds, _, _ in story) * 25)])  # 1 m per second
-    frames = pd.RangeIndex(1, match["frame"].max() + 1, name="frame")
-    owner = pd.Series([team for seconds, team, _ in story for _ in range(seconds * 25)], index=frames, dtype=object)
-    state = pd.Series([label for seconds, _, label in story for _ in range(seconds * 25)], index=frames)
-
+    ])
     won = balls_won(match, owner, state)
     assert list(zip(won["team"], won["timestamp"])) == [("away", 5.04), ("home", 28.04)]  # the first frame at his feet
     assert won["x"].tolist() == pytest.approx([5, 28])
     assert won["period"].tolist() == [1, 1]
 
 
-def test_no_ball_is_won_over_half_time():
+def test_no_ball_is_won_or_lost_over_half_time():
     match = pd.concat([scene(passing(1)), scene(passing(1), period=2, first_frame=101)], ignore_index=True)
     frames = pd.RangeIndex(1, 201, name="frame")
     owner = pd.Series(["home"] * 100 + ["away"] * 100, index=frames)
-    assert len(balls_won(match, owner, pd.Series("open play", index=frames))) == 0
+    state = pd.Series("open play", index=frames)
+    assert len(balls_won(match, owner, state)) == 0
+    assert len(turnovers(match, owner, state)) == 0
+
+
+def test_a_spell_ends_when_the_other_team_gets_the_ball_or_the_game_stops():
+    match, owner, state = told([(5, "home", "open play"), (2, "away", "open play"), (3, None, "stopped"),
+                                (4, "away", "set piece"), (1, None, "open play"), (2, "away", "open play")])
+    every = spells(match, owner, state)
+    assert list(zip(every["team"], every["state"], every["stretch"])) == [
+        ("home", "open play", 1), ("away", "open play", 1), ("away", "set piece", 2)]  # nobody near it: still away's ball
+    assert every["seconds"].tolist() == pytest.approx([4.96, 1.96, 6.96])              # first to last frame
+
+
+def test_a_turnover_tells_who_lost_the_ball_and_what_came_next():
+    match, owner, state = told([  # (seconds, who has the ball, label)
+        (5, "home", "open play"),
+        (4, "away", "open play"),   # home loses it and has it back 4 s later
+        (1, "home", "open play"),   # away loses it and has it back at once: that counts too
+        (5, "away", "open play"),   # home had it for only 1 s: nothing to lose
+        (3, None, "stopped"),
+        (5, "home", "open play"),   # a free kick
+        (5, "away", "set piece"),   # not in open play
+        (4, "home", "open play"),   # away loses it
+        (2, "away", "open play"),   # home loses it, and 2 s later the game is stopped
+        (3, None, "stopped"),
+        (4, "home", "open play"),
+        (1, "away", "open play"),   # home loses it, and then the data ends
+    ])
+    changes = turnovers(match, owner, state)
+    assert list(zip(changes["lost_by"], changes["won_by"], changes["timestamp"])) == [
+        ("home", "away", 5.04), ("away", "home", 9.04), ("away", "home", 28.04), ("home", "away", 32.04),
+        ("home", "away", 41.04)]
+    assert changes["lasts"].tolist()[:4] == [4, 1, 4, 2] and np.isnan(changes["lasts"].iloc[4])  # to the millisecond
+    assert changes["then"].tolist()[:4] == ["won back", "won back", "won back", "stopped"]
+    assert pd.isna(changes["then"].iloc[4])
+    assert changes["x"].tolist() == pytest.approx([5, 9, 28, 32, 41])
+    assert changes["frame"].tolist() == [126, 226, 701, 801, 1026]
+
+
+def test_a_stoppage_in_the_second_half_does_not_end_a_turnover_of_the_first():
+    first = scene([(i / 25, 1.0) for i in range(150)])                                   # 4 s home, 2 s away, half-time
+    second = scene([(i / 25, 1.0) for i in range(100)], period=2, first_frame=151)
+    frames = pd.RangeIndex(1, 251, name="frame")
+    owner = pd.Series(["home"] * 100 + ["away"] * 50 + [None] * 100, index=frames, dtype=object)
+    state = pd.Series(["open play"] * 150 + ["stopped"] * 100, index=frames)
+    changes = turnovers(pd.concat([first, second], ignore_index=True), owner, state)
+    assert len(changes) == 1 and np.isnan(changes["lasts"].iloc[0]) and pd.isna(changes["then"].iloc[0])

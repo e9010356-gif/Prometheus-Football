@@ -22,7 +22,9 @@ takes to be sure that the ball lies still.
   play_state()    the label of every frame
   phase_tables()  the metric tables of both teams, split into the moments with
                   and without the ball; only open play is left in them
-  balls_won()     where and when each team wins the ball in open play
+  balls_won()     where and when each team wins the ball in open play and keeps it
+  turnovers()     every moment in which the ball changes hands in open play, and what
+                  comes next (Day 18; the seconds around it: event_windows.py)
 """
 import numpy as np
 import pandas as pd
@@ -135,25 +137,59 @@ def phase_tables(tables, owner, state):
     return split
 
 
+def spells(match, owner, state):
+    """One row per spell: the time in which one team has the ball without a stoppage.
+
+    period, frame, timestamp, team, x, y and state are taken from its first frame, `stretch`
+    is the number of the play between two stoppages, `seconds` is how long the team has the ball.
+    """
+    ball = match[match["team"] == BALL].set_index("frame", drop=False)
+    on = state != "stopped"
+    rows = ball[["period", "frame", "timestamp", "x", "y"]].assign(
+        team=owner, state=state, stretch=starts(on, ball["period"]).cumsum())
+    rows = rows[on & owner.notna()]
+    changes = (rows["team"] != rows["team"].shift()) | (rows["stretch"] != rows["stretch"].shift())
+    by_spell = rows.groupby(changes.cumsum())
+    lasted = by_spell["timestamp"].last() - by_spell["timestamp"].first()
+    return by_spell.head(1).assign(seconds=lasted.to_numpy()).reset_index(drop=True)
+
+
 def balls_won(match, owner, state):
     """One row per ball won in open play: period, frame, timestamp, team, and its place x, y.
 
     Won means: the game goes on, the opponents had the ball, now the team has it
     and keeps it for KEEPS seconds or longer. Two quick headers are no win.
     """
-    ball = match[match["team"] == BALL].set_index("frame", drop=False)
-    on = state != "stopped"
-    stretch = starts(on, ball["period"]).cumsum()  # the play between two stoppages gets one number
-    rows = ball[["period", "frame", "timestamp", "x", "y"]].assign(team=owner, stretch=stretch)
-    rows = rows[on & owner.notna()]
-
-    # One spell = the time in which one team has the ball without a stoppage.
-    changes = (rows["team"] != rows["team"].shift()) | (rows["stretch"] != rows["stretch"].shift())
-    spells = rows.groupby(changes.cumsum())
-    first = spells.head(1).reset_index(drop=True)
-    long_enough = (spells["timestamp"].last() - spells["timestamp"].first() >= KEEPS).to_numpy()
-
-    kept = first[long_enough]
+    every = spells(match, owner, state)
+    kept = every[every["seconds"] >= KEEPS]
     won = (kept["team"] != kept["team"].shift()) & (kept["stretch"] == kept["stretch"].shift())
-    in_open_play = state.reindex(kept["frame"]).to_numpy() == "open play"
+    in_open_play = kept["state"] == "open play"
     return kept.loc[won & in_open_play, ["period", "frame", "timestamp", "team", "x", "y"]].reset_index(drop=True)
+
+
+def turnovers(match, owner, state):
+    """One row per ball that changes hands in open play: when, where (x, y), who lost it, who won it, what came next.
+
+    Lost means: a team had the ball for KEEPS seconds or longer, and then the
+    opponents get it while the game goes on. Here they do not have to keep it:
+    whether the ball comes straight back is one of the things we want to know.
+    (balls_won() leaves out exactly these balls.)
+
+      lasts  seconds until the next change
+      then   that change: "won back" (the team that lost the ball has it again) or "stopped"
+             (the game is stopped). Both are empty when the data ends before.
+    """
+    every = spells(match, owner, state)
+    before, after = every.shift(), every.shift(-1)
+
+    # A stretch of play ends with a stoppage. Inside of it, the next spell always belongs to the other team.
+    ball = match[match["team"] == BALL].set_index("frame")
+    next_stop = ball["timestamp"].where(state == "stopped").groupby(ball["period"]).bfill()
+    comes_back = after["timestamp"].where(after["stretch"] == every["stretch"])
+    until = comes_back.fillna(every["frame"].map(next_stop))
+    then = pd.Series("won back", index=every.index).where(comes_back.notna(), "stopped").where(until.notna())
+
+    changes_hands = (before["stretch"] == every["stretch"]) & (before["seconds"] >= KEEPS)
+    table = every[["period", "frame", "timestamp", "x", "y"]].assign(
+        lost_by=before["team"], won_by=every["team"], lasts=(until - every["timestamp"]).round(3), then=then)
+    return table[changes_hands & (every["state"] == "open play")].reset_index(drop=True)

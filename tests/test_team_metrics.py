@@ -24,6 +24,7 @@ EXPECTED = {
         "gk_gap": 20.0,
         "line_opp_gap": 38.0,    # from -30 to the away centre, (4 * 20 + 4 * 5 + 2 * -10) / 10 = 8
         "ball_distance": 104 ** 0.5,  # from the player at (0, 5) to the ball at (10, 3): 10 across, 2 down
+        "ball_depth": 62.5,      # from -52.5 to 10
     },
     "away": {                    # in the away team's own view everything is measured from x = 52.5
         "n_players": 10,
@@ -41,6 +42,7 @@ EXPECTED = {
         "gk_gap": 30.0,
         "line_opp_gap": 38.0,    # from 20 to the home centre at -18
         "ball_distance": 29 ** 0.5,   # from the player at (5, 5): 5 across, 2 down
+        "ball_depth": 42.5,      # from 52.5 to 10
     },
 }
 
@@ -95,6 +97,14 @@ def test_a_hidden_goalkeeper_leaves_a_gap(tiny_match):
     row = match_metrics(match, GOALKEEPERS)["home"].loc[3]
     assert np.isnan(row["gk_depth"]) and np.isnan(row["gk_gap"])  # not filled in
     assert row["last_defender_depth"] == pytest.approx(22.5)      # everything else is still measured
+
+
+def test_a_ball_out_of_view_has_no_place(tiny_match):
+    ball = tiny_match["team"] == "ball"
+    tiny_match.loc[ball, ["confidence", "is_visible"]] = [0.2, False]  # a tracker may still guess where it is
+    table = match_metrics(tiny_match, GOALKEEPERS)["home"]
+    assert table[["ball_depth", "ball_distance"]].isna().all(axis=None)
+    assert table["line_height"].notna().all()
 
 
 def test_too_few_players_give_no_answer(tiny_match):

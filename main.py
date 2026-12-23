@@ -4,8 +4,9 @@
 
 Load the match and its events, check both, measure both teams in every frame,
 tell who has the ball and when the game is stopped, compare each team with and
-without the ball in open play, and count passes, shots and goals. The next
-steps (normal profile, deviation, change detection, report) will plug in here.
+without the ball in open play, follow its shape in the seconds after the ball
+changes hands, and count passes, shots and goals. The next steps (normal
+profile, deviation, change detection, report) will plug in here.
 """
 import time
 
@@ -13,9 +14,10 @@ import pandas as pd
 
 from prometheus.display import mmss
 from prometheus.event_metrics import half_totals, pressing, score_timeline
+from prometheus.event_windows import around, average, change
 from prometheus.metrica_adapter import AWAY_PATH, GOALKEEPERS, HOME_PATH, load_match
 from prometheus.metrica_events import EVENTS_PATH, load_events
-from prometheus.phases import balls_won, phase_tables, play_state
+from prometheus.phases import balls_won, phase_tables, play_state, turnovers
 from prometheus.possession import team_in_possession
 from prometheus.schema import BALL, attack_direction, turn, validate, validate_events
 from prometheus.shape import OWN_GOAL_X
@@ -32,8 +34,12 @@ SUMMARY = {  # column -> name in the printed table
     "stretch_index": "Stretch index (m)",
     "hull_area": "Hull area (m2)",
     "gk_depth": "Goalkeeper from own goal line (m)",
+    "ball_depth": "Ball from own goal line (m)",
     "ball_distance": "Nearest player to the ball (m)",
 }
+SOON = 5               # seconds: the "five-second rule" of many coaches, lose the ball and win it straight back
+LATER = [2, SOON, 10]  # seconds after the ball changes hands
+FOLLOWED = ["width", "line_height", "ball_depth"]
 EVENT_SUMMARY = {
     "passes": "Passes",
     "pass_accuracy": "Passes completed (%)",
@@ -66,6 +72,21 @@ def phase_averages(phases):
     return pd.DataFrame({f"{phase} P{period}": rows[list(SUMMARY)].mean()
                          for phase, table in phases.items()
                          for period, rows in table.groupby("period")}).rename(index=SUMMARY)
+
+
+def reaction(table, balls):
+    """How a team follows after the ball changes hands: the average at that moment, and the change since then.
+
+    balls: the rows of turnovers() to look at. Each of them is compared with its own start, and
+    only counts while the ball does not change hands again and the game goes on.
+    """
+    windows = around(table, balls, FOLLOWED, 0, LATER[-1], balls["lasts"])
+    start, since = average(windows).loc[0], average(change(windows)).loc[LATER]
+    rows = {SUMMARY[metric]: [f"{start[metric]:.1f}"] + [f"{value:+.1f}" for value in since[metric]]
+            for metric in FOLLOWED}
+    rows["Balls that still count"] = [f"{count:.0f}" for count in (start["events"], *since["events"])]
+    columns = ["that moment"] + [f"{seconds} s later" for seconds in LATER]
+    return pd.DataFrame.from_dict(rows, orient="index", columns=columns)
 
 
 def event_totals(events):
@@ -114,6 +135,22 @@ def main():
     for team in phases:
         place = turn(won, direction[team]).loc[won["team"] == team, "x"] - OWN_GOAL_X
         print(f"  {team}: {len(place)}, on average {place.mean():.1f} m from own goal line")
+
+    changes = turnovers(match, owner, state)
+    print("\nThe ball changes hands in open play (a team had it for 3 s or longer, then the opponents get it):")
+    for team in phases:
+        lost = changes[changes["lost_by"] == team]
+        soon = lost.loc[lost["lasts"] <= SOON, "then"].value_counts()
+        back, stopped = soon.get("won back", 0), soon.get("stopped", 0)
+        pressure = around(tables[team], lost, ["ball_distance"], 0, SOON, lost["lasts"]).groupby(level="event").mean()
+        print(f"  {team} loses it {len(lost)} times; in the next {SOON} s it wins {back} back "
+              f"({back / len(lost):.0%}), {stopped} times the game is stopped, "
+              f"nearest player to the ball {pressure['ball_distance'].mean():.1f} m")
+    print("How the teams follow, average while the ball does not change hands again:")
+    for team in phases:
+        for what, side in (("loses", "lost_by"), ("wins", "won_by")):
+            follows = reaction(tables[team], changes[changes[side] == team])
+            print(follows.rename_axis(columns=f"{team} {what} the ball").to_string())
 
     print("\nPassing, shots and goals per half:")
     print(event_totals(events).to_string())

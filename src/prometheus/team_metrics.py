@@ -3,7 +3,7 @@
 Everything after this (windows, phases, normal profile, change detection)
 starts from the same table: one row per frame, one column per metric, each
 team in its own view (own goal on the left, attacking to the right). The
-table joins shape.py and goalkeeper.py and adds two metrics that need more
+table joins shape.py and goalkeeper.py and adds three metrics that need more
 than the players of one team:
 
   line_opp_gap   distance along the pitch from the team's back line up to the
@@ -17,10 +17,13 @@ than the players of one team:
                  smaller = the team is on them. Counting passes and tackles
                  (event_metrics.pressing) gives one number per half; this one
                  is there in every frame and needs no events.
+  ball_depth     distance of the ball from the team's own goal line, along the
+                 pitch, like gk_depth and line_height (Day 18). It tells where
+                 the ball goes after the team has won it.
 """
 from prometheus.goalkeeper import goalkeeper_series
 from prometheus.possession import nearest_distance
-from prometheus.schema import normalize_direction
+from prometheus.schema import BALL, normalize_direction
 from prometheus.shape import OWN_GOAL_X, shape_series
 
 OPPONENT = {"home": "away", "away": "home"}
@@ -38,6 +41,8 @@ def match_metrics(match, goalkeepers):
         keeper = goalkeeper_series(view, team, goalkeeper)
         # Same frames in both tables, so join() puts them side by side (matched by frame).
         tables[team] = shape.join(keeper.drop(columns=["period", "timestamp"]))
+        ball = view[(view["team"] == BALL) & view["is_visible"]].set_index("frame")
+        tables[team]["ball_depth"] = ball["x"] - OWN_GOAL_X
 
     for team, table in tables.items():
         # The opponents' table is in their own view, turned by 180 degrees: their centre
