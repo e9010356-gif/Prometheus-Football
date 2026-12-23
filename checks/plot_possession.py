@@ -51,11 +51,11 @@ def sure_team(events, frames):
     return sure
 
 
-def compare(match, sure):
+def compare(match, sure, **rule):
     """How often the rule is right, wrong or silent (%), and in which part of the time with a visible ball we can tell."""
     visible = match[match["team"] == BALL].set_index("frame")["is_visible"]
     asked = sure.notna() & visible
-    answer = team_in_possession(match)[asked]
+    answer = team_in_possession(match, **rule)[asked]
     right, silent = (answer == sure[asked]).mean(), answer.isna().mean()
     return {"right": 100 * right, "wrong": 100 * (1 - right - silent), "no answer": 100 * silent,
             "events are sure": 100 * asked.sum() / visible.sum()}
@@ -97,13 +97,14 @@ def print_check(match, events):
     """The rule against the event data: both sample matches, then a ball that is measured badly on purpose."""
     frames = match.loc[match["team"] == BALL, "frame"]
     sure = sure_team(events, frames)
-    results = {"Sample_Game_1": compare(match, sure)}
+    results = {"Sample_Game_1": compare(match, sure), "  without the touch": compare(match, sure, touch=0)}
 
     paths = [path.replace("Game_1", "Game_2") for path in (HOME_PATH, AWAY_PATH, EVENTS_PATH)]
     if all(os.path.exists(path) for path in paths):
         second = load_match(*paths[:2])
-        second_events = load_events(paths[2], second)
-        results["Sample_Game_2"] = compare(second, sure_team(second_events, second.loc[second["team"] == BALL, "frame"]))
+        second_sure = sure_team(load_events(paths[2], second), second.loc[second["team"] == BALL, "frame"])
+        results["Sample_Game_2"] = compare(second, second_sure)
+        results["  without the touch "] = compare(second, second_sure, touch=0)
     results["Game 1, ball 0.5 m off"] = compare_disturbed(match, sure, off_by=0.5)
     results["Game 1, ball 1 m off"] = compare_disturbed(match, sure, off_by=1.0)
     results["Game 1, ball hidden 20%"] = compare_disturbed(match, sure, hidden=0.2)
@@ -217,8 +218,8 @@ def draw_match(tables, owner, goals):
     axes[0, 0].set_xlim(0, 50)
     axes[1, 0].set_ylim(0, 100)
     axes[2, 0].set_ylim(25, 60)
-    axes[2, 0].annotate("a stoppage with the ball in view\n(foul at 25:39, free kick at 28:19)", xy=(31.6, 57),
-                        xytext=(33.6, 57), va="center", fontsize=10, arrowprops=dict(arrowstyle="->", color="black"))
+    axes[2, 0].annotate("hardly any data: the game is\nstopped from 25:39 to 28:19", xy=(31.2, 46.3), xytext=(33.6, 57),
+                        va="center", fontsize=10, arrowprops=dict(arrowstyle="->", color="black"))
     fig.legend(*axes[2, 0].get_legend_handles_labels(), loc="outside lower center", ncols=4)
     fig.suptitle("Home red, away blue, white = ball not in view. With the ball (solid lines) both teams are wider "
                  "than without it (dashed)\nblack lines = goals; stoppages with the ball in view are still included", fontsize=13)

@@ -28,11 +28,11 @@ def scene(ball_x, players=PLAYERS, fps=25, period=1, first_frame=1):
     return pd.DataFrame(rows, columns=COLUMNS)
 
 
-def answers(ball_x, **how):
+def answers(ball_x, rule={}, **how):
     """The answer in every frame as one letter: h = home, a = away, - = no answer."""
     match = scene(ball_x, **how)
     assert validate(match)
-    return "".join(team_in_possession(match).map({"home": "h", "away": "a"}).fillna("-"))
+    return "".join(team_in_possession(match, **rule).map({"home": "h", "away": "a"}).fillna("-"))
 
 
 def flight(start, end, frames):
@@ -69,11 +69,49 @@ def test_seconds_count_not_frames():
     assert answers([0] * 25 + [5, 10] + [15] * 10 + [20, 25] + [30] * 25, fps=50) == "h" * 64
 
 
+def test_a_ball_that_rolls_past_an_opponent_is_not_his():
+    # 4 m/s: the ball is near away_1 for 0.76 s, much longer than HOLD, but it goes straight on
+    slow_pass = [0] * 12 + flight(0, 30, 187) + [30] * 12
+    assert answers(slow_pass) == "h" * 211
+    assert "a" * 19 in answers(slow_pass, rule={"touch": 0})  # without the touch he would get it
+
+
+def test_the_ball_is_his_from_the_touch_on():
+    comes = [0] * 12 + flight(0, 15.5, 96)                          # 4 m/s, to the feet of away_1 ...
+    for goes in (flight(15.5, 0, 96), flight(15.5, 45, 73)):        # ... who sends it back, or on at 10 m/s
+        answer = answers(comes + [15.5] + goes)
+        touch = len(comes)
+        assert answer[:touch - 5] == "h" * (touch - 5)              # near him for 0.3 s, but not his yet
+        assert answer[touch:touch + 20] == "a" * 20
+    twice_as_many = answers([0] * 24 + flight(0, 15.5, 193) + flight(15.5, 0, 193), fps=50)
+    assert twice_as_many.index("a") / 50 == pytest.approx(answers(comes + flight(15.5, 0, 96)).index("a") / 25, abs=0.05)
+
+
+def test_an_unknown_path_counts_as_a_touch():
+    slow_pass = [0] * 12 + flight(0, 30, 187) + [30] * 12
+    gone = [12.6 < x < 13.4 for x in slow_pass]                     # 0.2 s just before away_1 is reached
+    near = next(i for i, x in enumerate(slow_pass) if x >= 13.5)
+    hidden = [HIDDEN if out else x for x, out in zip(slow_pass, gone)]
+    assert answers(hidden)[near] == "a"                             # nothing shows that it only went past him
+    match = scene(slow_pass)                                        # a guess where it was in between is no proof either
+    ball = match["team"] == BALL
+    match.loc[ball, ["confidence", "is_visible"]] = [(0.2, False) if out else (1.0, True) for out in gone]
+    assert team_in_possession(match).iloc[near] == "away"
+
+
+def test_a_half_does_not_begin_with_the_path_of_the_other_one():
+    path = [0] * 12 + flight(0, 30, 187) + [30] * 12                # a straight pass through half-time
+    half_time = next(i for i, x in enumerate(path) if x >= 13.3)    # just before away_1 is reached
+    second = scene(path[half_time:], period=2, first_frame=half_time + 1)
+    answer = team_in_possession(pd.concat([scene(path[:half_time]), second], ignore_index=True))
+    assert answer.iloc[half_time + 3] == "away"                     # in the second half its path is not known yet
+
+
 def test_nobody_wins_the_ball_in_the_middle_of_a_duel():
     # home_1 brought the ball; away_1 stands next to him and the ball is nearer to one, then to the other
     players = [("home", "home_1", 0.0), ("away", "away_1", 1.0)]
     duel = [0.8, 0.8, 0.8, 0.2, 0.2, 0.2] * 5
-    assert answers([0] * 12 + duel + [1.4] * 12, players=players) == "h" * 42 + "a" * 12
+    assert answers([0] * 12 + duel + [1.9] * 12, players=players) == "h" * 42 + "a" * 12
 
 
 def test_no_answer_while_the_ball_is_not_in_view():
@@ -113,7 +151,8 @@ def test_a_guessed_position_is_not_used():
 
 
 def test_a_live_match_gives_the_same_answers_a_moment_later():
-    ball = [0] * 12 + flight(0, 15, 10) + [15] * 20 + flight(15, 30, 8) + [30] * 9 + [HIDDEN] * 30 + [15] * 3 + [7] * 150
+    ball = ([0] * 12 + flight(0, 15, 10) + [15] * 20 + flight(15, 30, 8) + [30] * 9 + [HIDDEN] * 30 + [15] * 3 + [7] * 150
+            + [0] * 12 + flight(0, 30, 187) + [30] * 12 + flight(30, 15, 94) + [15] * 12)  # rolls past away_1, then comes to him
     match = scene(ball)
     whole = team_in_possession(match)
     for now in range(12, len(ball) + 1, 7):

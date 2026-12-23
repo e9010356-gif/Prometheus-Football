@@ -131,7 +131,7 @@ def test_passes_shots_and_goals_per_half(real_events):
 def test_the_passing_team_has_the_ball(real_possession, real_events):
     # The events say whose ball it is, the rule only sees positions.
     passes = real_events[real_events["type"] == "pass"]
-    assert (real_possession.loc[passes["frame"]].to_numpy() == passes["team"].to_numpy()).sum() == 915      # of 961
+    assert (real_possession.loc[passes["frame"]].to_numpy() == passes["team"].to_numpy()).sum() == 914      # of 961
     arrived = passes[passes["outcome"] == "complete"]
     at_the_end = real_possession.loc[arrived["end_frame"]].to_numpy()
     assert (at_the_end == arrived["team"].to_numpy()).sum() == 744                                          # of 750
@@ -140,7 +140,7 @@ def test_the_passing_team_has_the_ball(real_possession, real_events):
 def test_possession_per_half(real_match, real_possession):
     period = real_match[real_match["team"] == BALL].set_index("frame")["period"]
     share = 100 * (real_possession.dropna() == "home").groupby(period).mean()
-    assert share.tolist() == pytest.approx([46.7, 56.9], abs=0.05)
+    assert share.tolist() == pytest.approx([48.6, 56.6], abs=0.05)
 
 
 @pytest.mark.parametrize("seconds", [20, 47.4, 90])
@@ -184,14 +184,14 @@ def test_each_team_with_and_without_the_ball(real_phases):
     columns = ["line_height", "width", "ball_distance"]
     found = {(team, phase): table[columns].mean().tolist() for team, split in real_phases.items()
              for phase, table in split.items()}
-    assert found["home", "with"] == pytest.approx([39.46, 47.29, 2.21], abs=0.01)
-    assert found["home", "without"] == pytest.approx([32.07, 36.72, 5.97], abs=0.01)
-    assert found["away", "with"] == pytest.approx([43.57, 49.37, 2.12], abs=0.01)
-    assert found["away", "without"] == pytest.approx([36.75, 38.55, 5.79], abs=0.01)
+    assert found["home", "with"] == pytest.approx([39.79, 47.36, 2.24], abs=0.01)
+    assert found["home", "without"] == pytest.approx([31.72, 36.63, 5.95], abs=0.01)
+    assert found["away", "with"] == pytest.approx([43.87, 49.47, 2.18], abs=0.01)
+    assert found["away", "without"] == pytest.approx([36.47, 38.46, 5.72], abs=0.01)
 
 
 def test_the_width_without_the_ball_is_calmer_than_the_mixture(real_tables, real_phases):
-    for team, mixed, alone in (("home", 8.4, 4.9), ("away", 8.8, 4.6)):
+    for team, mixed, alone in (("home", 8.4, 4.7), ("away", 8.8, 5.0)):
         without = real_phases[team]["without"]
         assert noise_floor(real_tables[team], ["width"], 5)["width"] == pytest.approx(mixed, abs=0.05)
         assert noise_floor(without, ["width"], 5, PHASE_COVERAGE)["width"] == pytest.approx(alone, abs=0.05)
@@ -209,19 +209,24 @@ def test_a_live_match_gives_the_same_averages_without_the_ball(real_phases):
 
 def test_the_events_also_have_the_team_winning_the_ball(real_match, real_possession, real_state, real_events):
     won = balls_won(real_match, real_possession, real_state)
-    assert won.groupby(["team", "period"]).size().tolist() == [26, 24, 28, 24]  # away, away, home, home
+    assert won.groupby(["team", "period"]).size().tolist() == [26, 24, 27, 24]  # away, away, home, home
     recoveries = real_events[real_events["type"] == "recovery"]
     agree = [((recoveries["team"] == ball.team)
               & recoveries["frame"].between(ball.frame - 75, ball.frame + 25)).any() for ball in won.itertuples()]
-    assert sum(agree) == 98  # of 102
+    assert sum(agree) == 97  # of 101
 
 
 def test_pressing_per_half(real_match, real_tables, real_possession, real_events):
-    expected = {"home": ([150, 149], [13, 13]), "away": ([151, 219], [25, 21])}
+    expected = {"home": ([150, 149], [12, 13]), "away": ([151, 219], [27, 22])}
     for team, (passes, actions) in expected.items():
         view = turn(real_events, attack_direction(real_match, GOALKEEPERS[team]))
         result = pressing(view, real_tables[team], real_possession, team)
         assert (result["passes_allowed"].tolist(), result["defensive_actions"].tolist()) == (passes, actions)
+
+
+def test_a_ball_on_the_ground_after_a_foul_belongs_to_nobody(real_possession):
+    foul, free_kick = 38478, 42476  # away players stand next to it for 38 s, but nobody touches it
+    assert (real_possession.loc[foul:free_kick - 1] == "away").sum() == 0
 
 
 @pytest.mark.parametrize("seconds", [100, 520, 1700])
