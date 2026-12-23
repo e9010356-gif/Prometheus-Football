@@ -17,6 +17,7 @@ import pytest
 
 from prometheus.metrica_adapter import AWAY_PATH, GOALKEEPERS, HOME_PATH, load_match
 from prometheus.metrica_events import EVENTS_PATH, load_events
+from prometheus.possession import team_in_possession
 from prometheus.schema import BALL, COLUMNS
 from prometheus.team_metrics import match_metrics
 
@@ -57,6 +58,12 @@ def real_match():
 def real_tables(real_match):
     """Every metric of the real match, one table per team."""
     return match_metrics(real_match, GOALKEEPERS)
+
+
+@pytest.fixture(scope="session")
+def real_possession(real_match):
+    """Which team has the ball in every frame of the real match, from the positions."""
+    return team_in_possession(real_match)
 
 
 @pytest.fixture(scope="session")

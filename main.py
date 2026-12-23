@@ -3,9 +3,9 @@
     python main.py
 
 Load the match and its events, check both, measure both teams in every frame,
-average the last minutes, and count passes, shots and goals. The next steps
-(possession phases, normal profile, deviation, change detection, report) will
-plug in here.
+average the last minutes, tell who has the ball, and count passes, shots and
+goals. The next steps (possession phases without dead balls, normal profile,
+deviation, change detection, report) will plug in here.
 """
 import time
 
@@ -15,8 +15,9 @@ from prometheus.display import mmss
 from prometheus.event_metrics import half_totals, score_timeline
 from prometheus.metrica_adapter import AWAY_PATH, GOALKEEPERS, HOME_PATH, load_match
 from prometheus.metrica_events import EVENTS_PATH, load_events
+from prometheus.possession import team_in_possession
 from prometheus.schema import BALL, validate, validate_events
-from prometheus.team_metrics import match_metrics
+from prometheus.team_metrics import OPPONENT, match_metrics
 from prometheus.time_windows import window_means
 
 SUMMARY = {  # column -> name in the printed table
@@ -55,6 +56,16 @@ def half_averages(tables):
     return summary
 
 
+def with_and_without_ball(tables, owner):
+    """One table for both teams: the average of every metric while the team has the ball, and while the opponents do."""
+    summary = {}
+    for team, table in tables.items():
+        has_ball = owner.reindex(table.index)
+        summary[f"{team} with"] = table.loc[has_ball == team, list(SUMMARY)].mean()
+        summary[f"{team} without"] = table.loc[has_ball == OPPONENT[team], list(SUMMARY)].mean()
+    return pd.DataFrame(summary).rename(index=SUMMARY)
+
+
 def event_totals(events):
     """One table for both teams: passes, shots and goals in each half."""
     summary = half_totals(events)[list(EVENT_SUMMARY)].round().astype(int).T.rename(index=EVENT_SUMMARY)
@@ -85,6 +96,14 @@ def main():
             moment = table.loc[frame]
             print(f"  {team} {word}: {line[frame]:.1f} m from own goal line "
                   f"at period {int(moment['period'])}, {mmss(moment['timestamp'])}")
+
+    print("\nWho has the ball, from the positions alone:")
+    owner = team_in_possession(match)
+    for period, answers in owner.groupby(tables["home"]["period"]):
+        share = answers.value_counts(normalize=True)  # of the time that somebody has it
+        print(f"  period {period}: home {share['home']:.0%}, away {share['away']:.0%}")
+    print("Average with and without the ball (stoppages with the ball in view still included):")
+    print(with_and_without_ball(tables, owner).round(1).to_string())
 
     print("\nPasses, shots and goals per half:")
     print(event_totals(events).to_string())

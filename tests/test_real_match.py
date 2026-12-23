@@ -9,6 +9,7 @@ import pytest
 
 from prometheus.event_metrics import half_totals, score_timeline
 from prometheus.metrica_adapter import AWAY_PATH, GOALKEEPERS, HOME_PATH, load_tracking
+from prometheus.possession import team_in_possession
 from prometheus.schema import BALL, attack_direction, turn, validate, validate_events
 from prometheus.time_windows import MIN_COVERAGE, WINDOWS, LiveWindow, frames_in, noise_floor, window_means
 
@@ -123,3 +124,25 @@ def test_passes_shots_and_goals_per_half(real_events):
     assert totals.loc[("home", 2), columns].tolist() == [290, 243, 7, 3, 2]
     assert totals.loc[("away", 1), columns].tolist() == [217, 164, 2, 1, 0]
     assert totals.loc[("away", 2), columns].tolist() == [227, 176, 4, 2, 1]
+
+
+def test_the_passing_team_has_the_ball(real_possession, real_events):
+    # The events say whose ball it is, the rule only sees positions.
+    passes = real_events[real_events["type"] == "pass"]
+    assert (real_possession.loc[passes["frame"]].to_numpy() == passes["team"].to_numpy()).sum() == 915      # of 961
+    arrived = passes[passes["outcome"] == "complete"]
+    at_the_end = real_possession.loc[arrived["end_frame"]].to_numpy()
+    assert (at_the_end == arrived["team"].to_numpy()).sum() == 744                                          # of 750
+
+
+def test_possession_per_half(real_match, real_possession):
+    period = real_match[real_match["team"] == BALL].set_index("frame")["period"]
+    share = 100 * (real_possession.dropna() == "home").groupby(period).mean()
+    assert share.tolist() == pytest.approx([46.7, 56.9], abs=0.05)
+
+
+@pytest.mark.parametrize("seconds", [20, 47.4, 90])
+def test_a_live_match_knows_who_has_the_ball_a_moment_later(real_match, real_possession, seconds):
+    so_far = real_match[(real_match["period"] == 1) & (real_match["timestamp"] <= seconds)]
+    live = team_in_possession(so_far).iloc[:-9]  # the last 0.36 s can still change
+    pd.testing.assert_series_equal(live, real_possession.loc[live.index])
