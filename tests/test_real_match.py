@@ -7,11 +7,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from prometheus.event_metrics import half_totals, score_timeline
+from prometheus.event_metrics import half_totals, pressing, score_timeline
 from prometheus.metrica_adapter import AWAY_PATH, GOALKEEPERS, HOME_PATH, load_tracking
+from prometheus.phases import balls_won, play_state
 from prometheus.possession import team_in_possession
 from prometheus.schema import BALL, attack_direction, turn, validate, validate_events
-from prometheus.time_windows import MIN_COVERAGE, WINDOWS, LiveWindow, frames_in, noise_floor, window_means
+from prometheus.time_windows import (MIN_COVERAGE, PHASE_COVERAGE, WINDOWS, LiveWindow, frames_in, noise_floor,
+                                     window_means)
 
 
 def first_minute(table):
@@ -146,3 +148,84 @@ def test_a_live_match_knows_who_has_the_ball_a_moment_later(real_match, real_pos
     so_far = real_match[(real_match["period"] == 1) & (real_match["timestamp"] <= seconds)]
     live = team_in_possession(so_far).iloc[:-9]  # the last 0.36 s can still change
     pd.testing.assert_series_equal(live, real_possession.loc[live.index])
+
+
+def test_how_much_of_the_match_is_played(real_tables, real_state):
+    minutes = real_state.groupby(real_tables["home"]["period"]).value_counts().unstack() / 1500
+    minutes = minutes[["open play", "set piece", "stopped"]]
+    assert minutes.loc[1].tolist() == pytest.approx([23.72, 0.88, 22.91], abs=0.01)
+    assert minutes.loc[2].tolist() == pytest.approx([27.88, 0.46, 20.82], abs=0.01)
+
+
+def test_the_game_is_stopped_before_every_restart_and_on_after_it(real_state, real_events):
+    # The labels only see positions; the event data wrote down every throw-in, free kick, corner and kick-off.
+    restarts = real_events[real_events["type"] == "restart"].drop_duplicates("frame")["frame"].iloc[1:]
+    assert len(restarts) == 76
+    assert (real_state.loc[restarts - 25] == "stopped").sum() == 75  # one throw-in is taken after less than a second
+    assert (real_state.loc[restarts + 12] != "stopped").sum() == 74  # two kicks themselves are not in view
+
+
+def test_every_corner_is_a_set_piece(real_state, real_events):
+    restarts = real_events[real_events["type"] == "restart"]
+    for kind, share in (("corner", 1.0), ("throw_in", 0.0), ("kick_off", 0.0)):
+        frames = restarts.loc[restarts["outcome"] == kind, "frame"]
+        assert np.mean(["set piece" in set(real_state.loc[f:f + 100]) for f in frames]) == share, kind
+    begins = (real_state == "set piece") & (real_state.shift() != "set piece")
+    assert begins.sum() == 14  # 11 corners and 3 free kicks near a goal
+
+
+def test_a_foul_with_the_ball_in_view_stops_the_game(real_state):
+    foul, free_kick = 38478, 42476  # 25:39 and 28:19 of the first half: the ball lies there all the time
+    assert set(real_state.loc[foul:free_kick - 1]) == {"stopped"}
+    assert set(real_state.loc[free_kick:free_kick + 250]) == {"open play"}
+
+
+def test_each_team_with_and_without_the_ball(real_phases):
+    columns = ["line_height", "width", "ball_distance"]
+    found = {(team, phase): table[columns].mean().tolist() for team, split in real_phases.items()
+             for phase, table in split.items()}
+    assert found["home", "with"] == pytest.approx([39.46, 47.29, 2.21], abs=0.01)
+    assert found["home", "without"] == pytest.approx([32.07, 36.72, 5.97], abs=0.01)
+    assert found["away", "with"] == pytest.approx([43.57, 49.37, 2.12], abs=0.01)
+    assert found["away", "without"] == pytest.approx([36.75, 38.55, 5.79], abs=0.01)
+
+
+def test_the_width_without_the_ball_is_calmer_than_the_mixture(real_tables, real_phases):
+    for team, mixed, alone in (("home", 8.4, 4.9), ("away", 8.8, 4.6)):
+        without = real_phases[team]["without"]
+        assert noise_floor(real_tables[team], ["width"], 5)["width"] == pytest.approx(mixed, abs=0.05)
+        assert noise_floor(without, ["width"], 5, PHASE_COVERAGE)["width"] == pytest.approx(alone, abs=0.05)
+
+
+def test_a_live_match_gives_the_same_averages_without_the_ball(real_phases):
+    table = real_phases["away"]["without"]
+    live = []
+    for _, half in table.groupby("period"):
+        window = LiveWindow(5, round(PHASE_COVERAGE * frames_in(table, 5)))
+        live += [window.add(t, value) for t, value in zip(half["timestamp"], half["ball_distance"])]
+    recorded = window_means(table, ["ball_distance"], 5, PHASE_COVERAGE)["ball_distance"]
+    assert np.allclose(live, recorded, rtol=0, atol=1e-9, equal_nan=True)
+
+
+def test_the_events_also_have_the_team_winning_the_ball(real_match, real_possession, real_state, real_events):
+    won = balls_won(real_match, real_possession, real_state)
+    assert won.groupby(["team", "period"]).size().tolist() == [26, 24, 28, 24]  # away, away, home, home
+    recoveries = real_events[real_events["type"] == "recovery"]
+    agree = [((recoveries["team"] == ball.team)
+              & recoveries["frame"].between(ball.frame - 75, ball.frame + 25)).any() for ball in won.itertuples()]
+    assert sum(agree) == 98  # of 102
+
+
+def test_pressing_per_half(real_match, real_tables, real_possession, real_events):
+    expected = {"home": ([150, 149], [13, 13]), "away": ([151, 219], [25, 21])}
+    for team, (passes, actions) in expected.items():
+        view = turn(real_events, attack_direction(real_match, GOALKEEPERS[team]))
+        result = pressing(view, real_tables[team], real_possession, team)
+        assert (result["passes_allowed"].tolist(), result["defensive_actions"].tolist()) == (passes, actions)
+
+
+@pytest.mark.parametrize("seconds", [100, 520, 1700])
+def test_a_live_match_gives_the_same_labels_eight_seconds_later(real_match, real_state, seconds):
+    so_far = real_match[(real_match["period"] == 1) & (real_match["timestamp"] <= seconds)]
+    live = play_state(so_far, GOALKEEPERS).iloc[:-200]
+    pd.testing.assert_series_equal(live, real_state.loc[live.index])

@@ -3,22 +3,24 @@
     python main.py
 
 Load the match and its events, check both, measure both teams in every frame,
-average the last minutes, tell who has the ball, and count passes, shots and
-goals. The next steps (possession phases without dead balls, normal profile,
-deviation, change detection, report) will plug in here.
+tell who has the ball and when the game is stopped, compare each team with and
+without the ball in open play, and count passes, shots and goals. The next
+steps (normal profile, deviation, change detection, report) will plug in here.
 """
 import time
 
 import pandas as pd
 
 from prometheus.display import mmss
-from prometheus.event_metrics import half_totals, score_timeline
+from prometheus.event_metrics import half_totals, pressing, score_timeline
 from prometheus.metrica_adapter import AWAY_PATH, GOALKEEPERS, HOME_PATH, load_match
 from prometheus.metrica_events import EVENTS_PATH, load_events
+from prometheus.phases import balls_won, phase_tables, play_state
 from prometheus.possession import team_in_possession
-from prometheus.schema import BALL, validate, validate_events
-from prometheus.team_metrics import OPPONENT, match_metrics
-from prometheus.time_windows import window_means
+from prometheus.schema import BALL, attack_direction, turn, validate, validate_events
+from prometheus.shape import OWN_GOAL_X
+from prometheus.team_metrics import match_metrics
+from prometheus.time_windows import PHASE_COVERAGE, frames_in, window_means
 
 SUMMARY = {  # column -> name in the printed table
     "line_height": "Back line from own goal line (m)",
@@ -30,6 +32,7 @@ SUMMARY = {  # column -> name in the printed table
     "stretch_index": "Stretch index (m)",
     "hull_area": "Hull area (m2)",
     "gk_depth": "Goalkeeper from own goal line (m)",
+    "ball_distance": "Nearest player to the ball (m)",
 }
 EVENT_SUMMARY = {
     "passes": "Passes",
@@ -48,22 +51,21 @@ def describe(match):
               f"ball visible in {ball['is_visible'].mean():.0%} of them")
 
 
-def half_averages(tables):
-    """One table for both teams: the average of every metric in each half."""
-    halves = {team: table.groupby("period")[list(SUMMARY)].mean().T for team, table in tables.items()}
-    summary = pd.concat(halves, axis=1).rename(index=SUMMARY)
-    summary.columns = [f"{team} P{period}" for team, period in summary.columns]
-    return summary
+def describe_play(state, owner, table):
+    """Print how much of each half is really played, and who has the ball in open play."""
+    for period, labels in state.groupby(table["period"]):
+        minutes = labels.value_counts() / frames_in(table, 1)
+        has_ball = owner[labels.index[labels == "open play"]].value_counts(normalize=True)
+        print(f"  period {period}: open play {minutes.get('open play', 0):.1f} min "
+              f"(home has the ball in {has_ball.get('home', 0):.0%} of it), "
+              f"set pieces {minutes.get('set piece', 0):.1f} min, stopped {minutes.get('stopped', 0):.1f} min")
 
 
-def with_and_without_ball(tables, owner):
-    """One table for both teams: the average of every metric while the team has the ball, and while the opponents do."""
-    summary = {}
-    for team, table in tables.items():
-        has_ball = owner.reindex(table.index)
-        summary[f"{team} with"] = table.loc[has_ball == team, list(SUMMARY)].mean()
-        summary[f"{team} without"] = table.loc[has_ball == OPPONENT[team], list(SUMMARY)].mean()
-    return pd.DataFrame(summary).rename(index=SUMMARY)
+def phase_averages(phases):
+    """One table for one team: the average of every metric with and without the ball, in each half."""
+    return pd.DataFrame({f"{phase} P{period}": rows[list(SUMMARY)].mean()
+                         for phase, table in phases.items()
+                         for period, rows in table.groupby("period")}).rename(index=SUMMARY)
 
 
 def event_totals(events):
@@ -86,27 +88,42 @@ def main():
 
     print("\nMeasuring both teams in every frame...", flush=True)
     tables = match_metrics(match, GOALKEEPERS)
-    print("Average per half (P1, P2), each team in its own view:")
-    print(half_averages(tables).round(1).to_string())
+    owner = team_in_possession(match)
+    state = play_state(match, GOALKEEPERS)
+    phases = phase_tables(tables, owner, state)
+    direction = {team: attack_direction(match, goalkeeper) for team, goalkeeper in GOALKEEPERS.items()}
 
-    print("\nBack line, average of the last 5 minutes:")
-    for team, table in tables.items():
-        line = window_means(table, ["line_height"], 5)["line_height"]
+    print("How much of the match is played, from the positions alone:")
+    describe_play(state, owner, tables["home"])
+
+    print("\nOpen play, average with and without the ball in each half (P1, P2), each team in its own view:")
+    for team in phases:
+        print(phase_averages(phases[team]).round(1).rename_axis(columns=team).to_string())
+
+    print("\nBack line without the ball, average of the last 5 minutes:")
+    for team in phases:
+        table = phases[team]["without"]
+        line = window_means(table, ["line_height"], 5, PHASE_COVERAGE)["line_height"]
         for word, frame in (("highest", line.idxmax()), ("deepest", line.idxmin())):
             moment = table.loc[frame]
             print(f"  {team} {word}: {line[frame]:.1f} m from own goal line "
                   f"at period {int(moment['period'])}, {mmss(moment['timestamp'])}")
 
-    print("\nWho has the ball, from the positions alone:")
-    owner = team_in_possession(match)
-    for period, answers in owner.groupby(tables["home"]["period"]):
-        share = answers.value_counts(normalize=True)  # of the time that somebody has it
-        print(f"  period {period}: home {share['home']:.0%}, away {share['away']:.0%}")
-    print("Average with and without the ball (stoppages with the ball in view still included):")
-    print(with_and_without_ball(tables, owner).round(1).to_string())
+    won = balls_won(match, owner, state)
+    print("\nBalls won in open play:")
+    for team in phases:
+        place = turn(won, direction[team]).loc[won["team"] == team, "x"] - OWN_GOAL_X
+        print(f"  {team}: {len(place)}, on average {place.mean():.1f} m from own goal line")
 
-    print("\nPasses, shots and goals per half:")
+    print("\nPassing, shots and goals per half:")
     print(event_totals(events).to_string())
+
+    print("\nPressing, first half -> second half, measured in two ways (both: smaller = harder):")
+    for team in phases:
+        ppda = pressing(turn(events, direction[team]), tables[team], owner, team)["ppda"]
+        nearest = phases[team]["without"].groupby("period")["ball_distance"].mean()
+        print(f"  {team}: opponents' passes per defensive action (PPDA) {ppda.iloc[0]:.1f} -> {ppda.iloc[-1]:.1f}, "
+              f"nearest player to the ball {nearest.iloc[0]:.1f} -> {nearest.iloc[-1]:.1f} m")
 
     print("\nScore:")
     for goal in score_timeline(events).itertuples():

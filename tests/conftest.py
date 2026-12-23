@@ -17,6 +17,7 @@ import pytest
 
 from prometheus.metrica_adapter import AWAY_PATH, GOALKEEPERS, HOME_PATH, load_match
 from prometheus.metrica_events import EVENTS_PATH, load_events
+from prometheus.phases import phase_tables, play_state
 from prometheus.possession import team_in_possession
 from prometheus.schema import BALL, COLUMNS
 from prometheus.team_metrics import match_metrics
@@ -64,6 +65,18 @@ def real_tables(real_match):
 def real_possession(real_match):
     """Which team has the ball in every frame of the real match, from the positions."""
     return team_in_possession(real_match)
+
+
+@pytest.fixture(scope="session")
+def real_state(real_match):
+    """Open play, set piece or stopped, in every frame of the real match."""
+    return play_state(real_match, GOALKEEPERS)
+
+
+@pytest.fixture(scope="session")
+def real_phases(real_tables, real_possession, real_state):
+    """The metrics of the real match with and without the ball, open play only."""
+    return phase_tables(real_tables, real_possession, real_state)
 
 
 @pytest.fixture(scope="session")

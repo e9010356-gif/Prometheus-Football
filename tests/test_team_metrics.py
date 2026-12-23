@@ -23,6 +23,7 @@ EXPECTED = {
         "last_defender_depth": 22.5,
         "gk_gap": 20.0,
         "line_opp_gap": 38.0,    # from -30 to the away centre, (4 * 20 + 4 * 5 + 2 * -10) / 10 = 8
+        "ball_distance": 104 ** 0.5,  # from the player at (0, 5) to the ball at (10, 3): 10 across, 2 down
     },
     "away": {                    # in the away team's own view everything is measured from x = 52.5
         "n_players": 10,
@@ -39,6 +40,7 @@ EXPECTED = {
         "last_defender_depth": 32.5,
         "gk_gap": 30.0,
         "line_opp_gap": 38.0,    # from 20 to the home centre at -18
+        "ball_distance": 29 ** 0.5,   # from the player at (5, 5): 5 across, 2 down
     },
 }
 

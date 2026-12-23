@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from prometheus.event_metrics import event_counts, half_totals, score_timeline
+from prometheus.event_metrics import event_counts, half_totals, pressing, score_timeline
 from prometheus.schema import validate_events
 from prometheus.time_windows import frames_in, window_means
 
@@ -84,3 +84,39 @@ def test_counts_per_frame_work_with_the_windows(events):
     assert per_minute.loc[60 * 25] == pytest.approx(3)        # three passes in the first minute
     assert per_minute.loc[74 * 25 - 1] == pytest.approx(1)    # just before 1:14 only the last one is left
     assert per_minute.loc[n] == pytest.approx(0)              # none in the second minute
+
+
+def test_pressing_counts_only_what_happens_to_the_opponents_in_their_own_part():
+    # The home team presses and attacks to the right: the opponents' own 60% begins at x = -10.5.
+    happened = [  # (period, seconds, team, type, outcome, x, who had the ball just before)
+        (1, 5, "away", "pass", "complete", 20, "away"),        # allowed
+        (1, 7, "away", "pass", "incomplete", -10, "away"),     # allowed
+        (1, 9, "away", "pass", "out", 40, "away"),             # allowed
+        (1, 11, "away", "pass", "complete", -11, "away"),      # too close to the home goal
+        (1, 13, "away", "touch", "complete", 20, "home"),      # not a pass
+        (1, 15, "home", "pass", "complete", 20, "home"),       # their own
+        (1, 21, "home", "recovery", "interception", 15, "away"),  # an action
+        (1, 23, "home", "recovery", "tackle", 0, "away"),         # an action
+        (1, 25, "away", "fouled", "free_kick", 5, "away"),        # an action: a foul by a home player
+        (1, 27, "home", "recovery", "interception", 15, "home"),  # they had the ball themselves
+        (1, 29, "home", "recovery", "loose_ball", 15, "away"),    # nobody was put under pressure
+        (1, 31, "home", "recovery", "tackle", -30, "away"),       # deep in their own half
+        (1, 33, "home", "fouled", "free_kick", 5, "home"),        # a foul by the opponents
+        (1, 35, "away", "recovery", "tackle", 5, "home"),         # an action of the opponents
+        (2, 5, "away", "pass", "complete", 20, "away"),
+    ]
+    period, seconds, team, kind, outcome, x, had_it = (list(column) for column in zip(*happened))
+    n = 3000  # frames in two minutes
+    frame = np.array(seconds) * 25 + (np.array(period) - 1) * n
+    view = pd.DataFrame({"period": period, "team": team, "type": kind, "outcome": outcome,
+                         "frame": frame, "start_x": x})
+    table = pd.DataFrame({"timestamp": np.tile(np.arange(1, n + 1) / 25, 2)}, index=pd.RangeIndex(1, 2 * n + 1))
+    owner = pd.Series(np.nan, index=table.index, dtype=object)
+    for moment, name in zip(frame, had_it):
+        owner.loc[moment - 25:moment - 1] = name                                       # until just before it ...
+        owner.loc[moment:moment + 10] = {"home": "away", "away": "home"}[name]         # ... then the other team
+
+    result = pressing(view, table, owner, "home")
+    assert result.loc[1, ["passes_allowed", "defensive_actions", "ppda"]].tolist() == [3, 3, 1]
+    assert result.loc[2, ["passes_allowed", "defensive_actions"]].tolist() == [1, 0]
+    assert np.isnan(result.loc[2, "ppda"])  # nothing to divide by: no answer
