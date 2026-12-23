@@ -165,8 +165,10 @@ def draw_pressure(ax, match, tables, phases, period, since):
     ax.scatter(ball_x, ball_y, s=45, color="white", edgecolors="black", zorder=6)
     ax.annotate("", xy=(nearest["x"], nearest["y"]), xytext=(ball_x, ball_y), zorder=5,
                 arrowprops=dict(arrowstyle="<->", color="gold", linewidth=2.5, shrinkA=0, shrinkB=0))
-    ax.text((nearest["x"] + ball_x) / 2, max(nearest["y"], ball_y) + 1.6, f"{apart.min():.1f} m", ha="center",
-            va="bottom", color="white", fontsize=13, fontweight="bold", zorder=7)
+    above = max(nearest["y"], ball_y) + 1.6
+    place = (above, "bottom") if above < HALF_WIDTH - 5 else (min(nearest["y"], ball_y) - 1.6, "top")
+    ax.text((nearest["x"] + ball_x) / 2, place[0], f"{apart.min():.1f} m", ha="center", va=place[1], color="white",
+            fontsize=13, fontweight="bold", zorder=7)
     part = f"period {period}" if since == 0 else f"period {period} after {mmss(since)}"
     ax.set_title(f"Pressure on the ball, {part}: on average {distance.mean():.1f} m to the nearest away player\n"
                  f"a typical moment, {mmss(rows['timestamp'].iloc[0])}; home has the ball and attacks to the right",
