@@ -23,11 +23,13 @@ Working now:
 - Goalkeeper in every frame: distance to his goal and to his last defender
 - Event data in its own common format: passes and pass accuracy, shots, goals and the score, on the same clock as the positions
 - Who has the ball in every frame, worked out from the positions alone and checked against the event data
+- Open play, set pieces and stoppages told apart in every frame, also from the positions alone; every metric with and without the ball, in open play only
+- Pressing, measured in two ways, and the places where each team wins the ball
 - Averages of the last 1, 3 and 5 minutes that only look back, so a live match gives the same numbers, and the normal ups and downs of every metric
 - No Python loop over frames: all 145,006 frames of the sample match, both teams, in a few seconds
 - One command for the whole pipeline (`main.py`), automatic tests, and every metric checked on a drawn pitch
 
-Next: possession phases with dead balls left out → a normal profile for each half → deviation score → change detection (CUSUM, EWMA, `ruptures`) → evidence report.
+Next: what a team does right after it wins or loses the ball → match context (score, substitutions, cards) → a normal profile for each half and phase → deviation score → change detection (CUSUM, EWMA, `ruptures`) → evidence report.
 
 ## What it measures
 
@@ -45,6 +47,7 @@ Each metric has one value per frame (25 per second) for each team, in that team'
 | back line to the opponents | `line_opp_gap` | distance from the back line up to the centre of the opponents' outfield players; smaller = the line has pushed up |
 | goalkeeper | `gk_goal_distance`, `gk_depth` | distance to the centre of his goal / to his goal line |
 | goalkeeper to last defender | `gk_gap` | space between the goalkeeper and the deepest outfield player |
+| pressure on the ball | `ball_distance` | distance from the ball to the team's nearest player; read it while the opponents have the ball: small = the team is on them |
 
 The lines are set by where the players stand in each frame, not by their names, because roles change during a match: in Sample_Game_1, home player 7 starts in midfield and plays at right back in the second half.
 
@@ -64,6 +67,7 @@ From the event data, per half or as an average of the last minutes:
 | passes | `passes`, `passes_complete`, `pass_accuracy` | balls a player had and played himself, and how many of them reached a teammate |
 | shots | `shots`, `shots_on_target` | on target = a goal or saved |
 | goals | `goals`, `score_timeline()` | every goal with the score after it; an own goal counts for the other team |
+| pressing | `pressing()` | PPDA: the opponents' passes in their own 60% of the pitch, divided by the team's interceptions, tackles and fouls there while the opponents have the ball; low = hard pressing |
 
 A ball only counts as a pass when the player really had it. The first contact while cutting out an opponent's pass or in a duel is a *touch*: it reaches a teammate 47% of the time (a pass 78%), and 0.4 s earlier the ball is still 5.0 m away from the player (a pass: 0.1 m, medians).
 
@@ -77,27 +81,43 @@ A ball only counts as a pass when the player really had it. The first contact wh
 
 How good is it? For 74% of the time that the ball is in view, the event data is sure whose ball it is: a pass is on its way, or it has reached a teammate and nothing else has happened since. There the rule says the same **96.7%** of the time, and 97.5% in the second sample match with the same settings. It also names the right team at the kick of 915 of the 961 passes. In 29 of the other 46 the passer had won the ball less than 0.4 s earlier: too quick for the rule, which only notices when a teammate keeps the ball. This data makes it easy, though: see *The ball in this data is drawn, not tracked* below.
 
+**Which moments count?** The game is stopped for 45% of Sample_Game_1, and at a corner both teams crowd into one penalty area. Such moments say little about how a team plays. So every frame gets one of three labels, again from the positions alone:
+
+| label | when |
+|---|---|
+| stopped | the ball is out of view for more than 1 s, or it has not left a square of 5 × 5 m for 8 s. The game goes on when the ball is kicked: faster than 4 m/s |
+| set piece | the game goes on while more than half of the outfield players stand in or next to one penalty area; it is over when a quarter of them are left there |
+| open play | everything else |
+
+The event data tells for 97% of the frames whether the game is on, and the labels say the same in **99.1%** of them (second sample match: 99.0%, same settings). All 18 corners of the two matches are found as set pieces, and none of the 60 throw-ins and 14 kick-offs is mistaken for one. A live match gives the same labels 8 s later. From here on every metric is there twice, with and without the ball, and only open play is left in it.
+
+![A set piece, the balls won, and the pressing of the away team in both halves](docs/images/day17_on_the_pitch.png)
+*Top left: a corner, with the zone in which the players are counted. Top right: where each team wins the ball in open play; it counts when the team then keeps it for at least 3 s. Middle: the pressure of the away team in a typical moment of the first half, and of the second half after 30:00. Bottom: the passes and the defensive actions behind its PPDA in each half.*
+
 ## First findings (Sample_Game_1)
 
-The home team won 3–1 and was ahead for almost the whole match. Unless a point says otherwise, moments with and without the ball are still mixed and dead balls are included, so these are first looks, not conclusions.
+The home team won 3–1 and was ahead for almost the whole match. One match is a first look, not a conclusion. Points that do not mention open play are older and still mix all moments, stoppages too.
+
+![The whole match: which moments count, the width of the home team with and without the ball, and the pressure on the ball](docs/images/day17_phases.png)
+*Top: open play (white = stopped). Middle: the width of the home team in the last 5 minutes, with the ball, without it, and as one average over all moments. Bottom: how far the nearest player of each team is from the ball while the opponents have it, last 5 minutes. A gap in a line means less than 30 s of that phase in the last 5 minutes: no answer.*
+
+- **The away team stops closing down.** While the home team has the ball in open play, the nearest away player is on average 5.1 m away from it in the first half. In the second half this grows from 5.4 m (first 15 minutes) to 6.0 m (next 15) and 6.9 m (the rest). The event data, which this number does not use, says the same: the home team plays 6.0 passes per away defensive action in the first half and 10.4 in the second. A slow drift like this is what the change detection will have to find.
+- **Most of the half-time change was dead time.** Over all moments, the home back line stands 42.3 m from its goal line in the first half and 36.4 m in the second, and the away line moves the other way, 34.6 → 40.8 m. In open play it is 37.0 → 34.8 m and 38.9 → 41.2 m, little more than a third of that; the rest is where the players stand while the game is stopped. Measured from the opponents' centre, no line moved by much more than 1 m, with or without the ball: the play moved a little towards the home goal, and the lines moved with it.
+- **One team, two shapes.** With the ball both teams are about 11 m wider than without it (home 47.3 and 36.7 m, away 49.4 and 38.5 m), cover 41% more area, and their back line stands about 7 m higher. Both halves show the same, and so does the second sample match. The average width over all moments, about 41 m, belongs to neither shape.
+- **Alone, the two shapes are calmer.** A 5-minute average only means something when it moves more than it does in normal play. For the width that is 8.4 m (home) and 8.8 m (away) over all moments, but 4.9 and 4.6 m without the ball, although that phase has only a quarter of the data. Where the back line stands on the pitch does not become calmer (15 to 18 m): it follows the ball in both phases.
 
 ![Goalkeeper to last defender gap](docs/images/day6_gk_gap_p1.png)
 
 - **A rise in depth can be a defensive moment.** In the first minute the gap between the home goalkeeper and his last defender is 24.4 m on average. At 39 s it is smallest, 14.1 m: an away player has the ball in the home half, the back four has dropped to about 20 m from its goal line and the goalkeeper to the six-yard box. The home team's depth rises at that moment, but the team is defending.
 - **The goalkeeper moves with his back line**: correlation 0.66 in the first minute and 0.92 up to 90 s; at 66 s he is 23 m from his goal line, outside the penalty area. Over the whole match, per half: home 0.83 and 0.67, away 0.89 and 0.80.
-- **Half to half**: the home team's last defender is 37.6 m from his goal line on average in the first half and 32.3 m in the second, and its goalkeeper is beyond the penalty area line in 32% of the frames in the first half and 17% in the second. The away team moves the other way (last defender 30.9 → 36.6 m). Measured from the opponents' centre, both back lines hardly changed (home 17.8 → 16.8 m, away 17.0 → 17.0 m): the play moved towards the home goal, and the lines moved with it.
 - **Normal play moves a lot.** Even as a 5-minute average, the home back line's distance from its own goal line changes by up to 15.4 m from one window to the next (95% of the time; away 15.1 m). Measured from the opponents' centre, the same line stays within 3.4 m, for both teams. This is not measurement jitter, which is only 1–2 mm from frame to frame; it is the game going up and down the pitch. A change only counts when it is larger than these normal ups and downs, or lasts long enough.
 - **The same passing, two different games.** In the five minutes before 40:00 in the first half, the home team completed 41 passes and the away team 2. The positions show the same moment without knowing about passes: as a 5-minute average, the home back line is at its highest of the whole match at 39:32. In the second half, 3–1 up, the home team passes just as much (55–8 in the five minutes before 34:47), but its back line stays at 41 m instead of 57 m, and 13% of these passes start in the last third of the pitch instead of 41%. The first spell looks like pressure, the second like keeping the ball. Events or positions alone would not tell them apart.
 - **Home pass accuracy goes up from 74% to 84%** from the first half to the second. The away team's 76% → 78% is too small to mean anything with about 220 passes per half.
-- **One team, two shapes.** With the ball both teams are 10 m wider than without it (home 46.9 and 37.1 m, away 48.5 and 38.2 m), cover about 40% more area, and their back line stands 5 to 6 m higher. Both halves show the same. The overall average width of about 41 m belongs to neither shape.
-- **One whistle can spoil an average.** After a foul at 25:39 the ball stays in the data for 160 s although play has stopped. Away players who stand near it make it look like away possession, and for a few minutes the 5-minute average says that the home team is up to 57 m wide without the ball (normally about 37 m). Dead balls have to go before a normal profile is learned.
-- **The ball in this data is drawn, not tracked.** Between two events it runs along a perfectly straight line at constant speed (526 completed passes of at least 1 s, median distance from that line: 0.00 m), so its path must have been filled in between the events, not measured. That makes it easy to follow, and a camera will do worse. With the ball moved by 1 m on average the rule above is still right 93% of the time, and with the ball hidden 20% of the time 95%.
-- **Without possession phases, block height mostly shows where the ball is.** The block heights of the two teams, each in its own view, mirror each other (correlation −0.98 over the whole match). Compactness is more team-specific: for hull area the correlation between the teams is only 0.20. In-possession and out-of-possession moments have to be separated.
+- **One whistle can spoil an average.** After a foul at 25:39 the ball stays in the data for 160 s although the game is stopped. Away players who stand near it make it look like away possession, and with these frames the 5-minute average says that the home team is up to 57 m wide without the ball. With only open play it stays between 33 and 42 m.
+- **The ball in this data is drawn, not tracked.** Between two events it runs along a perfectly straight line at constant speed (526 completed passes of at least 1 s, median distance from that line: 0.00 m), so its path must have been filled in between the events, not measured. That makes it easy to follow, and a camera will do worse. With the ball moved by 1 m on average the possession rule is still right 93% of the time, and with the ball hidden 20% of the time 95%. The ball also disappears during 85% of the stopped time, which makes stoppages easy to find; a camera will keep seeing it.
+- **Without possession phases, block height mostly shows where the ball is.** The block heights of the two teams, each in its own view, mirror each other (correlation −0.98 over the whole match). Compactness is more team-specific: for hull area the correlation between the teams is only 0.20. This is why each team is now compared with itself, with and without the ball.
 - **A higher back line opens up the team**: the higher the back line, the larger the gap between it and the midfield (correlation 0.43 home, 0.37 away). The lines are closer together when the back line drops.
-- **Most extreme values are dead balls.** Of 24 extreme values looked up in the event data (the smallest and largest value of six metrics, for both teams), 20 fall on corners, free kicks, goal kicks, goal celebrations or the end of a half. After each of the four goals, the gap between the scoring team's goalkeeper and its last defender jumps to 41–54 m (1-minute average; half averages 22–25 m): the outfield players celebrate far up the pitch while the goalkeeper stays near his goal. Dead balls will be left out before a normal profile is learned.
-
-![Who has the ball over the whole match, and the width of both teams with and without it](docs/images/day16_possession.png)
-*Top: who has the ball (white = not in view). Middle: the home team's share of the ball in the last 5 minutes. Bottom: the width of both teams in the last 5 minutes, with the ball (solid) and without it (dashed). The arrow marks the stoppage described above.*
+- **Most extreme values are dead balls.** Of 24 extreme values looked up in the event data (the smallest and largest value of six metrics, for both teams), 20 fall on corners, free kicks, goal kicks, goal celebrations or the end of a half. After each of the four goals, the gap between the scoring team's goalkeeper and its last defender jumps to 41–54 m (1-minute average; half averages 22–25 m): the outfield players celebrate far up the pitch while the goalkeeper stays near his goal. Stoppages and set pieces are now left out before anything is averaged.
 
 ![Completed passes and back line height as 5-minute averages](docs/images/day15_passes_and_line.png)
 *Average of the last 5 minutes. Top: completed passes per minute, from the event data. Bottom: back line height, from the positions. The marked moments are the most one-sided five minutes of passing in each half.*
@@ -181,9 +201,9 @@ curl -L --create-dirs -o data/raw/Sample_Game_1_RawTrackingData_Home_Team.csv ht
 curl -L --create-dirs -o data/raw/Sample_Game_1_RawTrackingData_Away_Team.csv https://raw.githubusercontent.com/metrica-sports/sample-data/master/data/Sample_Game_1/Sample_Game_1_RawTrackingData_Away_Team.csv
 curl -L --create-dirs -o data/raw/Sample_Game_1_RawEventsData.csv https://raw.githubusercontent.com/metrica-sports/sample-data/master/data/Sample_Game_1/Sample_Game_1_RawEventsData.csv
 
-python main.py                  # the whole pipeline: load, check, measure, average, count
+python main.py                  # the whole pipeline: load, check, measure, compare, count
 python -m pytest                # automatic tests
-python checks/plot_events.py    # figures, for example passes and the back line over the match
+python checks/plot_phases.py    # figures, for example each team with and without the ball
 ```
 
 Run everything from the project folder. In Windows PowerShell, type `curl.exe` instead of `curl`. Figures are saved to `figures/`.
@@ -199,9 +219,10 @@ Run everything from the project folder. In Windows PowerShell, type `curl.exe` i
 | `schema.py` | Common data formats for positions and events: columns, checks, attack direction, direction normalization |
 | `shape.py` | Team shape in every frame: depth, width, centre, stretch index, hull area, back line and the gaps between the lines |
 | `goalkeeper.py` | Goalkeeper in every frame: distance to his goal, to his goal line and to his last defender |
-| `team_metrics.py` | All metrics of both teams in one table per team, plus the gap from the back line to the opponents' centre |
-| `event_metrics.py` | Passes, pass accuracy, shots, goals and the score from the events, per half and frame by frame |
+| `team_metrics.py` | All metrics of both teams in one table per team, plus the gap from the back line to the opponents' centre and the pressure on the ball |
+| `event_metrics.py` | Passes, pass accuracy, shots, goals and the score from the events, per half and frame by frame, and pressing (PPDA) |
 | `possession.py` | Which team has the ball in every frame, from the positions alone |
+| `phases.py` | Open play, set pieces and stoppages from the positions alone, every metric with and without the ball, and the balls won |
 | `time_windows.py` | Averages of the last 1, 3 and 5 minutes (recorded or live) and the normal ups and downs of each metric |
 | `pitch.py`, `display.py` | 105 × 68 m pitch drawing, colours and small helpers |
 
@@ -218,7 +239,8 @@ Run everything from the project folder. In Windows PowerShell, type `curl.exe` i
 | `plot_windows.py` | 1-, 3- and 5-minute windows, and the gap to the opponents on the pitch |
 | `plot_events.py` | Events drawn over the tracked ball, all shots, and passes next to the back line over the whole match |
 | `plot_possession.py` | How often the possession rule agrees with the event data, the rule in one picture, and possession over the whole match |
-| `noise_floor.py` | How much every metric moves in normal play, for each window length |
+| `plot_phases.py` | How often the labels agree with the event data, a set piece, the balls won and the pressing on the pitch, and both phases over the whole match |
+| `noise_floor.py` | How much every metric moves in normal play, over all moments and with and without the ball, for each window length |
 | `play_live.py` | Plays the recorded match as if it were live, second by second, and times it |
 
 `first_days/` keeps the scripts of the first week, written on the original wide Metrica table. `first_days/metrics.py` still serves as an independent check of the goalkeeper metrics.
@@ -232,4 +254,4 @@ Run everything from the project folder. In Windows PowerShell, type `curl.exe` i
 
 ## Data
 
-Tracking and event data: [Metrica Sports sample data](https://github.com/metrica-sports/sample-data). Thanks to Metrica Sports for publishing it. The data is not included in this repository; the commands above download it. `checks/plot_possession.py` also tests the second match when the same three files of `Sample_Game_2` are in `data/raw/`.
+Tracking and event data: [Metrica Sports sample data](https://github.com/metrica-sports/sample-data). Thanks to Metrica Sports for publishing it. The data is not included in this repository; the commands above download it. `checks/plot_possession.py` and `checks/plot_phases.py` also test the second match when the same three files of `Sample_Game_2` are in `data/raw/`.
