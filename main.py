@@ -2,17 +2,20 @@
 
     python main.py
 
-Load the match, check it, measure both teams in every frame, and average the
-last minutes. The next steps (possession phases, normal profile, deviation,
-change detection, report) will plug in here.
+Load the match and its events, check both, measure both teams in every frame,
+average the last minutes, and count passes, shots and goals. The next steps
+(possession phases, normal profile, deviation, change detection, report) will
+plug in here.
 """
 import time
 
 import pandas as pd
 
 from prometheus.display import mmss
+from prometheus.event_metrics import half_totals, score_timeline
 from prometheus.metrica_adapter import AWAY_PATH, GOALKEEPERS, HOME_PATH, load_match
-from prometheus.schema import BALL, validate
+from prometheus.metrica_events import EVENTS_PATH, load_events
+from prometheus.schema import BALL, validate, validate_events
 from prometheus.team_metrics import match_metrics
 from prometheus.time_windows import window_means
 
@@ -26,6 +29,13 @@ SUMMARY = {  # column -> name in the printed table
     "stretch_index": "Stretch index (m)",
     "hull_area": "Hull area (m2)",
     "gk_depth": "Goalkeeper from own goal line (m)",
+}
+EVENT_SUMMARY = {
+    "passes": "Passes",
+    "pass_accuracy": "Passes completed (%)",
+    "shots": "Shots",
+    "shots_on_target": "Shots on target",
+    "goals": "Goals",
 }
 
 
@@ -45,6 +55,13 @@ def half_averages(tables):
     return summary
 
 
+def event_totals(events):
+    """One table for both teams: passes, shots and goals in each half."""
+    summary = half_totals(events)[list(EVENT_SUMMARY)].round().astype(int).T.rename(index=EVENT_SUMMARY)
+    summary.columns = [f"{team} P{period}" for team, period in summary.columns]
+    return summary
+
+
 def main():
     start = time.perf_counter()
     print("Loading the match...", flush=True)
@@ -52,6 +69,9 @@ def main():
     validate(match)
     print(f"Common data format OK: {len(match):,} rows")
     describe(match)
+    events = load_events(EVENTS_PATH, match)
+    validate_events(events)
+    print(f"Common event format OK: {len(events):,} events")
 
     print("\nMeasuring both teams in every frame...", flush=True)
     tables = match_metrics(match, GOALKEEPERS)
@@ -65,6 +85,14 @@ def main():
             moment = table.loc[frame]
             print(f"  {team} {word}: {line[frame]:.1f} m from own goal line "
                   f"at period {int(moment['period'])}, {mmss(moment['timestamp'])}")
+
+    print("\nPasses, shots and goals per half:")
+    print(event_totals(events).to_string())
+
+    print("\nScore:")
+    for goal in score_timeline(events).itertuples():
+        scorer = f"own goal by {goal.player_id}" if goal.own_goal else goal.player_id
+        print(f"  {goal.home}-{goal.away} at period {goal.period}, {mmss(goal.timestamp)}: {goal.team} ({scorer})")
 
     print(f"\nDone in {time.perf_counter() - start:.1f} s")
 

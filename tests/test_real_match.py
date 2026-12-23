@@ -7,8 +7,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from prometheus.event_metrics import half_totals, score_timeline
 from prometheus.metrica_adapter import AWAY_PATH, GOALKEEPERS, HOME_PATH, load_tracking
-from prometheus.schema import BALL, validate
+from prometheus.schema import BALL, attack_direction, turn, validate, validate_events
 from prometheus.time_windows import MIN_COVERAGE, WINDOWS, LiveWindow, frames_in, noise_floor, window_means
 
 
@@ -72,3 +73,53 @@ def test_a_live_match_gives_the_same_averages(real_tables, minutes):
 def test_noise_floor_of_the_back_line(real_tables):
     floor = noise_floor(real_tables["home"], ["line_height", "line_opp_gap"], 5)
     assert floor.tolist() == pytest.approx([15.4, 3.4], abs=0.05)
+
+
+def tracked(match, frames, players):
+    """Where the tracking data has each player at the given frame."""
+    rows = match[match["frame"].isin(frames)].set_index(["frame", "player_id"])[["x", "y"]]
+    return rows.reindex(pd.MultiIndex.from_arrays([frames, players])).to_numpy()
+
+
+def test_every_event_starts_where_the_tracking_data_has_the_player(real_match, real_events):
+    # Frames, halves, names, meters and directions must all be right for this. Event positions
+    # are written in hundredths of the pitch: at most 0.63 m of rounding, and nothing more.
+    assert validate_events(real_events)
+    assert len(real_events) == 1745
+    placed = real_events[real_events["start_x"].notna()]
+    assert len(placed) == 1664
+    away = placed[["start_x", "start_y"]] - tracked(real_match, placed["frame"], placed["player_id"])
+    assert np.hypot(away["start_x"], away["start_y"]).max() < 0.63
+
+
+def test_every_ball_that_reaches_a_teammate_ends_at_that_teammate(real_match, real_events):
+    reached = real_events[real_events["receiver_id"].notna()]
+    assert len(reached) == 799
+    away = reached[["end_x", "end_y"]] - tracked(real_match, reached["end_frame"], reached["receiver_id"])
+    assert np.hypot(away["end_x"], away["end_y"]).max() < 0.63
+
+
+def test_after_every_goal_the_other_team_kicks_off(real_events):
+    goals = score_timeline(real_events)
+    assert list(zip(goals["home"], goals["away"])) == [(1, 0), (1, 1), (2, 1), (3, 1)]
+    restarts = real_events[real_events["type"] == "restart"]
+    for goal in goals.itertuples():
+        following = restarts[restarts["frame"] > goal.frame].iloc[0]
+        assert following["outcome"] == "kick_off"
+        assert following["team"] != goal.team
+
+
+def test_all_shots_are_taken_in_the_opponents_half(real_match, real_events):
+    view = turn(real_events, attack_direction(real_match, GOALKEEPERS["home"]))
+    shots = view[view["type"] == "shot"]
+    assert (shots.loc[shots["team"] == "home", "start_x"] > 0).all()
+    assert (shots.loc[shots["team"] == "away", "start_x"] < 0).all()
+
+
+def test_passes_shots_and_goals_per_half(real_events):
+    totals = half_totals(real_events)
+    columns = ["passes", "passes_complete", "shots", "shots_on_target", "goals"]
+    assert totals.loc[("home", 1), columns].tolist() == [227, 167, 11, 4, 1]
+    assert totals.loc[("home", 2), columns].tolist() == [290, 243, 7, 3, 2]
+    assert totals.loc[("away", 1), columns].tolist() == [217, 164, 2, 1, 0]
+    assert totals.loc[("away", 2), columns].tolist() == [227, 176, 4, 2, 1]

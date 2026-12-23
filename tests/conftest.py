@@ -16,6 +16,7 @@ import pandas as pd
 import pytest
 
 from prometheus.metrica_adapter import AWAY_PATH, GOALKEEPERS, HOME_PATH, load_match
+from prometheus.metrica_events import EVENTS_PATH, load_events
 from prometheus.schema import BALL, COLUMNS
 from prometheus.team_metrics import match_metrics
 
@@ -56,3 +57,11 @@ def real_match():
 def real_tables(real_match):
     """Every metric of the real match, one table per team."""
     return match_metrics(real_match, GOALKEEPERS)
+
+
+@pytest.fixture(scope="session")
+def real_events(real_match):
+    """The events of the real match."""
+    if not os.path.exists(EVENTS_PATH):
+        pytest.skip("Metrica event file not in data/raw (see README, Quick start)")
+    return load_events(EVENTS_PATH, real_match)
