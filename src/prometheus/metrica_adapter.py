@@ -15,6 +15,16 @@ AWAY_GK = "Player25"
 GOALKEEPERS = {"home": HOME_GK, "away": AWAY_GK}
 
 
+def meters_x(values):
+    """Metrica x (0 = left goal line, 1 = right goal line) -> meters from the centre spot."""
+    return (values - 0.5) * PITCH_LENGTH
+
+
+def meters_y(values):
+    """Metrica y (0 = top touchline, 1 = bottom touchline) -> meters from the centre spot, up is positive."""
+    return (0.5 - values) * PITCH_WIDTH
+
+
 def load_tracking(path):
     """Load a Metrica tracking CSV and return a clean DataFrame in meters.
 
@@ -36,9 +46,9 @@ def load_tracking(path):
     # Convert normalized 0-1 coordinates to meters (pitch center = 0, 0).
     for col in df.columns:
         if col.endswith("_x"):
-            df[col] = (df[col] - 0.5) * PITCH_LENGTH
+            df[col] = meters_x(df[col])
         elif col.endswith("_y"):
-            df[col] = (0.5 - df[col]) * PITCH_WIDTH
+            df[col] = meters_y(df[col])
 
     # 'Time [s]' runs over the whole match: the 2nd half starts at ~2850 s.
     # Add a clock that restarts in every period. It is built from frame numbers

@@ -5,6 +5,9 @@ turns its own data into one long table: one row per object (player or ball)
 per frame. The core of the system (metrics, profiles, change detection) only
 reads this table, so it does not care where the data came from.
 
+What happens with the ball (passes, shots, duels) comes in a second table with
+one row per event; its format is further down (EVENT_COLUMNS, EVENT_TYPES).
+
 Coordinates: meters, origin (0, 0) = centre spot, x to the right
 (-52.5 .. 52.5), y up (-34 .. 34). Adapters keep the real sides of the
 pitch; analysis code calls normalize_direction() so that one chosen team
@@ -63,8 +66,68 @@ def normalize_direction(df, goalkeeper):
     if missing:
         raise ValueError(f"{goalkeeper} has no visible position in period(s) {sorted(missing)}")
 
-    sign = df["period"].map(direction)  # +1 or -1 on every row
-    out = df.copy()
-    out["x"] = df["x"] * sign           # NaN * sign stays NaN: missing data stays missing
-    out["y"] = df["y"] * sign
+    return turn(df, direction)
+
+
+def turn(table, direction):
+    """Return a copy with the periods of direction -1 rotated by 180 degrees.
+
+    direction: {period: +1 or -1} from attack_direction(). Works on both tables,
+    so events can be turned together with the positions they belong to.
+    """
+    sign = table["period"].map(direction)  # +1 or -1 on every row
+    out = table.copy()
+    for column in ("x", "y", "start_x", "start_y", "end_x", "end_y"):
+        if column in table:
+            out[column] = table[column] * sign  # NaN * sign stays NaN: missing data stays missing
     return out
+
+
+# ---------------------------------------------------------------- events
+
+# One row per event, from its start to its end: a pass starts at the passer and
+# ends where the ball arrives. When nothing travels (a duel, a card) the end is
+# the same moment, and positions the provider does not give stay empty.
+EVENT_COLUMNS = ["period", "type", "outcome", "team", "player_id", "receiver_id",
+                 "frame", "timestamp", "start_x", "start_y",
+                 "end_frame", "end_timestamp", "end_x", "end_y"]
+
+EVENT_TYPES = {  # type -> the possible outcomes
+    # the ball leaves a player; it reaches a teammate, an opponent, or nobody
+    "pass": ("complete", "incomplete", "out"),       # he had the ball and played it
+    "touch": ("complete", "incomplete", "out"),      # first contact in a duel or when cutting out a pass
+    "clearance": ("complete", "incomplete", "out"),  # kicked away from danger, meant for nobody
+    "lost": ("tackled", "stopped"),                  # gone without a kick: taken off him, or play stopped
+    "shot": ("goal", "saved", "blocked", "off_target"),
+    "own_goal": ("goal",),                           # 'team' is the team of the player: it counts for the other
+    # the ball comes to a player, or is fought over
+    "recovery": ("interception", "tackle", "save", "block", "loose_ball"),
+    "duel": ("won", "lost", "even"),
+    # the referee
+    "fouled": ("free_kick",),
+    "restart": ("kick_off", "throw_in", "free_kick", "corner", "penalty"),
+    "card": ("yellow", "red"),
+}
+
+
+def validate_events(events):
+    """Raise ValueError if the table breaks the common event format, otherwise return True."""
+    if list(events.columns) != EVENT_COLUMNS:
+        raise ValueError(f"columns must be {EVENT_COLUMNS}, got {list(events.columns)}")
+
+    for kind, outcome in events[["type", "outcome"]].drop_duplicates().itertuples(index=False):
+        if outcome not in EVENT_TYPES.get(kind, ()):
+            raise ValueError(f"unknown event: type {kind!r} with outcome {outcome!r}")
+
+    in_order = events.sort_values(["period", "frame"], kind="stable").index
+    if not in_order.equals(events.index):
+        raise ValueError("events must be in time order, like a live stream")
+
+    if (events["end_frame"] < events["frame"]).any():
+        raise ValueError("an event ends before it starts")
+
+    travels = events["type"].isin(["pass", "shot"])
+    if events.loc[travels, ["start_x", "start_y", "end_x", "end_y"]].isna().any(axis=None):
+        raise ValueError("a pass or a shot has no start or end position")
+
+    return True

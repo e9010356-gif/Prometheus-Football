@@ -1,9 +1,11 @@
-"""The common data format: broken tables are refused, the direction of play is right."""
+"""The common data formats: broken tables are refused, the direction of play is right."""
 import numpy as np
+import pandas as pd
 import pytest
 
 from prometheus.metrica_adapter import GOALKEEPERS
-from prometheus.schema import BALL, attack_direction, normalize_direction, validate
+from prometheus.schema import (BALL, EVENT_COLUMNS, attack_direction, normalize_direction, turn, validate,
+                               validate_events)
 
 
 def test_a_good_match_passes(tiny_match):
@@ -59,3 +61,38 @@ def test_no_direction_without_the_goalkeeper(tiny_match):
     second_half_keeper = (tiny_match["period"] == 2) & (tiny_match["player_id"] == GOALKEEPERS["home"])
     with pytest.raises(ValueError, match="no visible position"):
         normalize_direction(tiny_match[~second_half_keeper], GOALKEEPERS["home"])
+
+
+@pytest.fixture
+def two_events():
+    """A pass, and the same pass played again in the second half (after changing sides)."""
+    return pd.DataFrame([
+        [1, "pass", "complete", "home", "Player5", "Player8", 25, 1.0, 10.0, 5.0, 50, 2.0, 30.0, -5.0],
+        [2, "pass", "complete", "home", "Player5", "Player8", 125, 1.0, -10.0, -5.0, 150, 2.0, -30.0, 5.0],
+    ], columns=EVENT_COLUMNS)
+
+
+def test_events_turn_with_the_positions(two_events, tiny_match):
+    assert validate_events(two_events)
+    view = turn(two_events, attack_direction(tiny_match, GOALKEEPERS["home"]))
+    places = view[["start_x", "start_y", "end_x", "end_y"]].to_numpy()
+    assert places.tolist() == [[10, 5, 30, -5], [10, 5, 30, -5]]
+    assert two_events["start_x"].tolist() == [10, -10]  # the original table is not touched
+
+
+@pytest.mark.parametrize("column, value, message", [
+    ("type", "dribble", "unknown event"),
+    ("outcome", "saved", "unknown event"),     # a shot can be saved, a pass cannot
+    ("end_frame", 24, "ends before it starts"),
+    ("end_x", np.nan, "no start or end"),
+    ("period", 3, "time order"),               # the first event after the second one
+])
+def test_broken_events_are_refused(two_events, column, value, message):
+    two_events.loc[0, column] = value
+    with pytest.raises(ValueError, match=message):
+        validate_events(two_events)
+
+
+def test_events_with_a_missing_column_are_refused(two_events):
+    with pytest.raises(ValueError, match="columns"):
+        validate_events(two_events.drop(columns="receiver_id"))
