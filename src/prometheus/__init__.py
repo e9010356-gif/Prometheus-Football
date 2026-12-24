@@ -12,5 +12,7 @@ possession       which team has the ball in every frame
 phases           open play, set pieces and stoppages; each team with and without the ball; balls won and lost
 event_windows    the seconds around an event, for example after losing the ball
 match_context    goals, cards, substitutions, long stoppages and half-time in one list; who is ahead in every frame
+places           the ten average places of a team, and who stands on them
+zones            thirds and lanes of the pitch: words and heat maps
 pitch, display   drawing and small helpers for figures and printed reports
 """

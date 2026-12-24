@@ -1,0 +1,121 @@
+"""Average places: where the ten outfield players of a team stand, and who stands there (Day 20).
+
+The simple way is one average per name. It goes wrong when players change places. In the first half of
+the sample match one away player is the left centre-back for 40 minutes and then plays on the right side.
+His average lies between the two, where he hardly ever stood. After a substitution it is the same: the
+substitute often plays somewhere else, and teammates move over (Day 19).
+
+So a team is described by its places, not by its names:
+
+  1. Once per second of play, look where the players stand, measured from the centre of the team. The
+     whole team goes up and down the pitch with the ball, and that would hide its shape.
+  2. In every look each player gets one place, so that the whole team fits best, whoever it is.
+  3. Every place moves to the average of the players who stood on it. Repeat 2 and 3 until nothing changes.
+
+What comes out are ten places and, for every second, who stands where. In the literature this is called
+role assignment (Bialkowski et al., 2014). It needs a map to start from, but which one matters little:
+without the ball, 8 other starting points gave the same places for all four teams of the two sample
+matches, and with the ball, when the players roam more, in 24 of 32 trials (checks/plot_places.py).
+
+  looks()           the players once per second, measured from the centre of their team
+  give_places()     who stands on which place, when the places are known
+  find_places()     the places of a team; with parts (halves, before and after a goal) one map for each part
+  average_places()  one row per place: where it is, and who stands there most
+  places_moved()    how far every place is from where it was in another part
+"""
+import numpy as np
+import pandas as pd
+from scipy.optimize import linear_sum_assignment
+
+from prometheus.shape import outfield_rows
+from prometheus.time_windows import frames_in
+
+ENOUGH = 30       # seconds: fewer looks than this tell more about the moment than about the team, no answer
+MAX_ROUNDS = 200  # a whole match needs 5 to 50
+FROM_CENTRE = ["ahead", "left"]
+
+
+def looks(view, table, team, goalkeeper):
+    """The outfield players of a team once per second of play: one row per player and look.
+
+    view:  the match with this team attacking to the right (normalize_direction)
+    table: the metric table of the moments that count, for example phases["home"]["without"], or a part
+           of it. Its empty frames (NaN) are skipped.
+
+    x, y are the position on the pitch. ahead, left are the same position measured from the centre of the
+    team, in meters: ahead = towards the opponents' goal, left = towards its own left wing. Only frames with
+    the usual number of players are used (ten, or nine after a red card).
+    """
+    usual = table["n_players"].mode().max()  # no frame that counts: NaN, and nothing is equal to that
+    chosen = table.index[table["n_players"] == usual][::frames_in(table, 1 / 60)]
+    rows = outfield_rows(view[view["frame"].isin(chosen)], team, goalkeeper).sort_values("frame", kind="stable")
+    rows = rows[["period", "frame", "timestamp", "player_id", "x", "y"]].astype({"player_id": str})
+    from_centre = rows[["x", "y"]] - rows.groupby("frame")[["x", "y"]].transform("mean")
+    return rows.assign(ahead=from_centre["x"], left=from_centre["y"]).reset_index(drop=True)
+
+
+def give_places(rows, places):
+    """The number of the place on which every player stands, one per row of looks().
+
+    places: one row per place with ahead and left, its index is the number. In every look each place gets
+    one player, so that all squared distances together are as small as possible (scipy finds that).
+    """
+    apart = rows[FROM_CENTRE].to_numpy()[:, None] - places[FROM_CENTRE].to_numpy()
+    squared = (apart ** 2).sum(axis=2).reshape(-1, len(places), len(places))  # look, player, place
+    best = [linear_sum_assignment(look)[1] for look in squared]
+    return pd.Series(places.index.to_numpy()[np.ravel(best).astype(int)], index=rows.index, name="place")
+
+
+def settle(rows, places):
+    """Give places, move every place to the average of its players, and repeat until nothing changes."""
+    before = None
+    for _ in range(MAX_ROUNDS):
+        place = give_places(rows, places)
+        if place.equals(before):
+            break
+        places, before = rows.groupby(place)[FROM_CENTRE].mean(), place
+    return places, place
+
+
+def find_places(rows, parts=None):
+    """The rows of looks() with a new column `place`: 1 is the deepest place of the team, the last one the highest.
+
+    parts: one value per row, for example rows["period"], to compare the parts place by place. Then the
+    numbers come from one map of all rows, and from there every part settles on a map of its own. With the
+    common map alone a change would stay hidden: a player who leaves his place is given to the next one,
+    and all the places seem to stay where they are.
+    """
+    if rows.empty:
+        return rows.assign(place=pd.Series(dtype="int64"))
+    # The first map: the averages of the names that are there most of the time.
+    players = (rows["frame"] == rows["frame"].iloc[0]).sum()
+    names = rows["player_id"].value_counts().sort_index().sort_values(ascending=False, kind="stable").index[:players]
+    start = rows.groupby("player_id")[FROM_CENTRE].mean().loc[names]
+    places, place = settle(rows, start.reset_index(drop=True))
+    order = places["ahead"].rank(method="first").astype(int)
+    places, place = places.set_axis(order).sort_index(), place.map(order)
+
+    if parts is not None:
+        place = pd.concat([settle(part, places)[1] for _, part in rows.groupby(np.asarray(parts))]).sort_index()
+    return rows.assign(place=place)
+
+
+def average_places(stands, parts=()):
+    """One row per place: its average position (ahead, left, x, y), the player who stands there most, and his share.
+
+    stands: from find_places(). parts: names of columns, for example ["period"], for one map per part.
+    With fewer than ENOUGH looks there is no answer.
+    """
+    by_place = stands.groupby([*parts, "place"])
+    average = by_place[[*FROM_CENTRE, "x", "y"]].mean()
+    names = stands.groupby([*parts, "place", "player_id"]).size().rename("share").reset_index("player_id")
+    most = names.sort_values("share", ascending=False, kind="stable")
+    most = most[~most.index.duplicated()].reindex(average.index)
+    seconds = by_place.size()
+    return average.assign(player_id=most["player_id"], share=most["share"] / seconds).where(seconds >= ENOUGH)
+
+
+def places_moved(average, before, after):
+    """How far every place has moved from one part to another, in meters. average: from average_places() with parts."""
+    way = average.loc[after, FROM_CENTRE] - average.loc[before, FROM_CENTRE]
+    return np.hypot(way["ahead"], way["left"])
