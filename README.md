@@ -13,7 +13,7 @@ The goal is not to put a label such as "4-3-3" on a team. It is to follow how th
 
 ## Status
 
-**V0, open Metrica Sports data. Week 3 of 6: events, possession phases, turnovers and match context.**
+**V0, open Metrica Sports data. Week 3 of 6: events, possession phases, turnovers, match context and average places.**
 
 Working now:
 - Metrica tracking loader: coordinates in meters, a clock that restarts in every period
@@ -27,11 +27,13 @@ Working now:
 - Pressing, measured in two ways, and the places where each team wins the ball
 - The seconds after the ball changes hands: how fast each team closes or opens up, and how often a lost ball comes straight back
 - What happens around the game in one list (goals, cards, substitutions, long stoppages, half-time), and which team is ahead in every frame
+- The ten average places of each team, with and without the ball, found from the positions and not from the names, and who stands on each of them at any time
+- Zones of the pitch (thirds and lanes) as words for a report and for heat maps
 - Averages of the last 1, 3 and 5 minutes that only look back, so a live match gives the same numbers, and the normal ups and downs of every metric
 - No Python loop over frames: all 145,006 frames of the sample match, both teams, in a few seconds
 - One command for the whole pipeline (`main.py`), automatic tests, and every metric checked on a drawn pitch
 
-Next: average positions with and without the ball → a normal profile for each half and phase → deviation score → change detection (CUSUM, EWMA, `ruptures`) → evidence report.
+Next: a normal profile for each half and phase → deviation score → change detection (CUSUM, EWMA, `ruptures`) → evidence report.
 
 ## What it measures
 
@@ -52,7 +54,7 @@ Each metric has one value per frame (25 per second) for each team, in that team'
 | ball | `ball_depth` | distance of the ball from the team's own goal line |
 | pressure on the ball | `ball_distance` | distance from the ball to the team's nearest player; read it while the opponents have the ball: small = the team is on them |
 
-The lines are set by where the players stand in each frame, not by their names, because roles change during a match: in Sample_Game_1, home player 7 starts in midfield and moves to right back after 31 minutes, when a substitute takes over his place.
+The lines are set by where the players stand in each frame, not by their names, because roles change during a match: in Sample_Game_1, home player 7 starts in midfield and moves to right back after 28 minutes, when the player there is hurt. A substitute takes over his old place.
 
 ![Team shape in three random frames](docs/images/day10_shape_check.png)
 *Home team in three random frames: convex hull (red area), centre (X), stretch index (dotted circle), depth × width (yellow box); away team in blue.*
@@ -113,6 +115,16 @@ The event data tells for 97% of the frames whether the game is on, and the label
 
 All 10 substitutions of the two sample matches are found at the touchline, less than 2 m from the halfway line, while the game is stopped. All 10 cards are shown while it is stopped, too. The goals can be seen without events: at a kick-off the ball lies on the centre spot and everybody is in his own half, and the kick-offs in the middle of a half give the same 9 goals for the same teams as the event data. The list only says what came before a change. It does not say that it is the reason.
 
+**Where do the players stand, and who?** The simple answer is one average per name. It goes wrong as soon as two players change places: both averages lie in between, where neither of them plays. So `places.py` looks for ten places, not for ten names. Once per second of play every player gets one place, so that the whole team fits best, whoever it is. Then each place moves to the average of the players who stood on it, and both steps are repeated until nothing changes (this is called role assignment, [Bialkowski et al., 2014](https://doi.org/10.1109/ICDM.2014.133)). Everything is measured from the centre of the team, because the whole team follows the ball up and down the pitch. To compare two halves, or the minutes before and after a goal, both start from one common map and then settle on a map of their own. So place 3 is the same place in both, and a change does not stay hidden: with the common map alone, the places of the away team seem to move by 1.0 m at half-time instead of 3.5 m.
+
+![The ten places of both teams with and without the ball, and who stands on them through the match](docs/images/day20_places.png)
+*Left: the ten places of each team without the ball, and where the same players stand with it. Right: who stands on each place through the match; the players who move over are coloured. When 12 comes on for 1, player 7 becomes right back. The away team changes at 40:03 of the first half, although nobody comes on.*
+
+**Zones** are words for a place. The pitch is cut into three thirds and five lanes (wing, half-space, centre, half-space, wing) along lines that are painted on every pitch: the sides of the penalty area and of the goal area, only longer. Two players who stand 20 cm apart can be in different zones. So zones are for reports and heat maps, and everything that is measured stays in meters.
+
+![Heat map of the ball for both teams](docs/images/day20_zones.png)
+*Where the ball is while a team has it, in % of its time in open play. The zones are not equally large, so the colour compares with a ball that is everywhere equally often.*
+
 ## First findings (Sample_Game_1)
 
 The home team won 3–1 and was ahead for almost the whole match. One match is a first look, not a conclusion. Points that do not mention open play are older and still mix all moments, stoppages too.
@@ -129,6 +141,14 @@ The home team won 3–1 and was ahead for almost the whole match. One match is a
 
 ![What happens around the game, and the pressure of both teams on the ball](docs/images/day19_context.png)
 *Top: who is ahead, and what happens to each team. Below: how far the nearest player is from the ball while the opponents have it, for the away team and the home team; thick = the average until and after the 3–1, dashed = the slow drift that fits just as well.*
+
+![One average per name, and the ten places of the away team before and after the change](docs/images/day20_names_or_places.png)
+*The away team without the ball. Top left: one average per name for the first half; players 17 and 18 hardly ever stand there. The other three: its ten places until 40:03, from there to half-time, and after it. Yellow = stands on another place than until 40:03.*
+
+- **A team can change without a substitution.** At 40:03 of the first half the ball goes out. While the goalkeeper waits with the goal kick, away player 17 runs from the left side of the defence to the right, and after the next stoppage player 18 moves from there to the left midfield. Until half-time it looks like four players at the back instead of three, and the ten places are 4.9 m from where they were, on average. After half-time the old places are back (2.8 m away), but four of them have a new owner. The first away substitution only comes at 23:33 of the second half. An average per name hides all of it: in the first half player 18 is within 5 m of his average for only 7% of the time, a central defender for more than half of it. The change also stands out without knowing where to look. Of 182 comparisons of ten minutes with the next ten (two matches, all four teams, with and without the ball), the places move most right here. It comes at the end of the most one-sided minutes of the match (41 to 2 passes, see below), but that does not prove that this is the reason.
+- **The places stay, the names move.** From the first to the second half the ten places of a team move by 1.2 to 4.0 m on average, and its players by 3.2 to 8.8 m (four teams, with and without the ball). A map also moves when nothing happens. From ten minutes to the next ten, the places are typically about 2 m apart without the ball and 2.7 m with it, and one place alone can move by up to 7 m. A picture of before and after only means something when its arrows are longer than that, or when many of them move at once.
+- **Two long stoppages, two hurt players.** After the foul on home player 1 at 25:39 of the first half the game is stopped for 2:41. When it goes on, he stands at the touchline until he is replaced at 31:08, and player 7 takes over his place at once. After the second long stoppage (28:01 of the second half) it is home player 10 for half a minute; he is replaced five minutes later. The event data does not mention an injury. Nobody measured the two at the touchline, either: their positions slide along a straight line at constant speed, so they must have been filled in. In these moments the team has nine outfield players, but the metrics still count ten, which makes it look 54 m wide with the ball instead of 46 m. It is only 3% of its open play, but the confidence rule (see *Design rules*) will have to catch it.
+- **With the ball a team grows at its sides.** When a team wins the ball, its central players stand 4 to 9 m further up the pitch, and its wide players 11 to 19 m further up and 4 to 6 m further out. In the last third the ball goes out there, too: it is on a wing for 48% (home) and 55% (away) of the time, and in the second sample match for 60% and 57%. The wings are 41% of the width, and in the middle third they get 41 to 46% of the time.
 
 ![Every substitution of the match on the pitch](docs/images/day19_substitutions.png)
 *Every substitution of the match: the average places of the team without the ball afterwards. Yellow = the substitute, dashed = the place of the player he replaces, arrows = teammates who now play more than 5 m from where they were. Top: home, where teammates move over. Bottom: away, where the substitute takes the place.*
@@ -175,7 +195,7 @@ Every input adapter (Metrica now; camera, phone and broadcast video later) produ
 | `team` | `home`, `away` or `ball` |
 | `player_id` | e.g. `Player11`; the ball is `ball` |
 | `x`, `y` | meters, origin at the centre spot, x to the right (−52.5 … 52.5), y up (−34 … 34) |
-| `confidence` | 0 … 1; Metrica positions are measured, so 1.0 |
+| `confidence` | 0 … 1; for now 1.0 for every Metrica position, although a few of them are filled in (see *Two long stoppages, two hurt players*) |
 | `is_visible` | `False` when the position is unknown |
 
 - A player who is not on the pitch has no row. A missing ball keeps its row with `is_visible = False`. Gaps are never filled with the team's usual positions, because that would hide exactly the changes the system is looking for.
@@ -258,6 +278,8 @@ Run everything from the project folder. In Windows PowerShell, type `curl.exe` i
 | `phases.py` | Open play, set pieces and stoppages from the positions alone, every metric with and without the ball, the balls won, and every moment in which the ball changes hands |
 | `event_windows.py` | The seconds around an event: cuts the same window out of the metrics around every event, and averages them |
 | `match_context.py` | Goals, cards, substitutions, long stoppages and half-time in one list, and the score in every frame |
+| `places.py` | The ten average places of a team, from the positions and not from the names, who stands on each of them, and how far they move from one part of the match to another |
+| `zones.py` | Thirds and lanes of the pitch, and how the ball or the players are spread over them |
 | `time_windows.py` | Averages of the last 1, 3 and 5 minutes (recorded or live) and the normal ups and downs of each metric |
 | `pitch.py`, `display.py` | 105 × 68 m pitch drawing, colours and small helpers |
 
@@ -277,6 +299,7 @@ Run everything from the project folder. In Windows PowerShell, type `curl.exe` i
 | `plot_phases.py` | How often the labels agree with the event data, a set piece, the balls won and the pressing on the pitch, and both phases over the whole match |
 | `plot_turnovers.py` | How often the turnovers agree with the event data, typical ones on the pitch, where the ball is lost, and the seconds after it |
 | `plot_context.py` | Whether the list of what happens around the game is right, the whole match with that list, and every substitution on the pitch |
+| `plot_places.py` | Whether the places are stable and how far they move in normal play, the change of the away team, the places of both teams with and without the ball, who stands on them, and the zones |
 | `noise_floor.py` | How much every metric moves in normal play, over all moments and with and without the ball, for each window length |
 | `play_live.py` | Plays the recorded match as if it were live, second by second, and times it |
 
@@ -291,4 +314,4 @@ Run everything from the project folder. In Windows PowerShell, type `curl.exe` i
 
 ## Data
 
-Tracking and event data: [Metrica Sports sample data](https://github.com/metrica-sports/sample-data). Thanks to Metrica Sports for publishing it. The data is not included in this repository; the commands above download it. `checks/plot_possession.py`, `checks/plot_phases.py`, `checks/plot_turnovers.py` and `checks/plot_context.py` also test the second match when the same three files of `Sample_Game_2` are in `data/raw/`.
+Tracking and event data: [Metrica Sports sample data](https://github.com/metrica-sports/sample-data). Thanks to Metrica Sports for publishing it. The data is not included in this repository; the commands above download it. `checks/plot_possession.py`, `checks/plot_phases.py`, `checks/plot_turnovers.py`, `checks/plot_context.py` and `checks/plot_places.py` also test the second match when the same three files of `Sample_Game_2` are in `data/raw/`.
