@@ -19,8 +19,9 @@ from prometheus.match_context import context_events
 from prometheus.metrica_adapter import AWAY_PATH, GOALKEEPERS, HOME_PATH, load_match
 from prometheus.metrica_events import EVENTS_PATH, load_events
 from prometheus.phases import phase_tables, play_state
+from prometheus.places import looks
 from prometheus.possession import team_in_possession
-from prometheus.schema import BALL, COLUMNS
+from prometheus.schema import BALL, COLUMNS, normalize_direction
 from prometheus.team_metrics import match_metrics
 
 ACROSS = {"back": (-15, -5, 5, 15), "mid": (-15, -5, 5, 15), "front": (-5, 5)}  # y of the players in a line
@@ -78,6 +79,13 @@ def real_state(real_match):
 def real_phases(real_tables, real_possession, real_state):
     """The metrics of the real match with and without the ball, open play only."""
     return phase_tables(real_tables, real_possession, real_state)
+
+
+@pytest.fixture(scope="session")
+def real_looks(real_match, real_phases):
+    """The outfield players of both teams once per second, with and without the ball."""
+    return {(team, phase): looks(normalize_direction(real_match, GOALKEEPERS[team]), table, team, GOALKEEPERS[team])
+            for team, split in real_phases.items() for phase, table in split.items()}
 
 
 @pytest.fixture(scope="session")

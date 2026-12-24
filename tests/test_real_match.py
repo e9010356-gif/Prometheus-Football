@@ -12,10 +12,12 @@ from prometheus.event_metrics import half_totals, pressing, score_timeline
 from prometheus.match_context import context_events, score_state
 from prometheus.metrica_adapter import AWAY_PATH, GOALKEEPERS, HOME_PATH, load_tracking
 from prometheus.phases import balls_won, play_state
+from prometheus.places import average_places, find_places, places_moved
 from prometheus.possession import team_in_possession
 from prometheus.schema import BALL, attack_direction, turn, validate, validate_events
 from prometheus.time_windows import (MIN_COVERAGE, PHASE_COVERAGE, WINDOWS, LiveWindow, frames_in, noise_floor,
                                      window_means)
+from prometheus.zones import zone_shares
 
 
 def first_minute(table):
@@ -314,3 +316,60 @@ def test_the_away_team_closes_down_less_after_the_last_goal(real_phases, real_co
         table = real_phases[team]["without"]
         part = np.where(table["period"] == 1, 0, np.where(table.index < last_goal, 1, 2))
         assert table["ball_distance"].groupby(part).mean().tolist() == pytest.approx(expected, abs=0.006)
+
+
+def shirts(average):
+    """The numbers of the players who stand on the places, from the deepest to the highest."""
+    return [int(name.replace("Player", "")) for name in average["player_id"]]
+
+
+def test_the_ten_places_of_each_team_and_who_stands_there(real_looks):
+    moved, names = {}, {}
+    for key, rows in real_looks.items():
+        average = average_places(find_places(rows, rows["period"]), ["period"])
+        moved[key], names[key] = places_moved(average, 1, 2).mean(), [shirts(average.loc[period]) for period in (1, 2)]
+    assert moved == pytest.approx({("home", "with"): 1.58, ("home", "without"): 1.42,
+                                   ("away", "with"): 2.68, ("away", "without"): 3.54}, abs=0.006)
+    assert names["home", "without"] == [[3, 2, 4, 1, 7, 6, 5, 8, 10, 9], [3, 2, 4, 7, 12, 6, 5, 8, 9, 9]]
+    assert names["away", "without"] == [[15, 16, 17, 18, 20, 22, 21, 19, 23, 24],
+                                        [15, 16, 20, 17, 21, 27, 18, 18, 23, 23]]
+
+
+def test_the_away_team_changes_places_although_nobody_comes_on(real_looks, real_context):
+    rows = real_looks["away", "without"]
+    first_change = real_context.loc[(real_context["kind"] == "substitution") & (real_context["team"] == "away")].iloc[0]
+    assert (first_change["period"], mmss(first_change["timestamp"])) == (2, "23:33")
+    part = np.select([(rows["period"] == 1) & (rows["timestamp"] <= 40 * 60 + 3),    # the ball goes out
+                      (rows["period"] == 1) & (rows["timestamp"] >= 40 * 60 + 31),   # the goal kick
+                      (rows["period"] == 2) & (rows["timestamp"] <= first_change["timestamp"])],
+                     ["before", "short", "after"], "")
+    average = average_places(find_places(rows[part != ""], part[part != ""]).assign(part=part[part != ""]), ["part"])
+    assert shirts(average.loc["before"]) == [16, 15, 17, 18, 20, 22, 21, 19, 23, 24]
+    assert shirts(average.loc["short"]) == [16, 15, 22, 17, 20, 18, 21, 19, 24, 23]
+    assert shirts(average.loc["after"]) == [16, 15, 20, 17, 21, 22, 18, 19, 24, 23]
+    assert places_moved(average, "before", "short").mean() == pytest.approx(4.9, abs=0.05)
+    assert places_moved(average, "before", "after").mean() == pytest.approx(2.8, abs=0.05)
+    # The simple average of his name puts player 17 where he hardly ever stands in this half.
+    he = rows[(rows["period"] == 1) & (rows["player_id"] == "Player17")][["ahead", "left"]]
+    assert (np.hypot(*(he - he.mean()).to_numpy().T) < 5).mean() == pytest.approx(0.18, abs=0.005)
+
+
+def test_the_position_of_a_player_next_to_the_pitch_is_filled_in(real_match, real_state):
+    # After both long stoppages the game goes on while a home player stands outside of the touchline. Nobody measured
+    # him there: he slides along a straight line at constant speed. For a while the team has nine outfield players.
+    for player, first, seconds in (("Player1", 42476, 160), ("Player10", 113325, 30)):
+        he = real_match[real_match["player_id"] == player].set_index("frame").loc[first:first + 25 * seconds]
+        assert he["y"].abs().mean() > 34 - 0.3 and he["y"].abs().iloc[0] > 34.5
+        speed = 25 * he[["x", "y"]].diff().iloc[1:]
+        assert np.hypot(speed["x"], speed["y"]).max() < 0.3
+        assert (real_state.loc[he.index] == "open play").sum() > 25 * 30
+
+
+def test_where_the_ball_is_while_a_team_has_it(real_match, real_phases):
+    middle = {}
+    for team, split in real_phases.items():
+        view = turn(real_match[real_match["team"] == BALL], attack_direction(real_match, GOALKEEPERS[team]))
+        shares = zone_shares(view.set_index("frame").loc[split["with"]["ball_depth"].dropna().index])
+        assert shares.to_numpy().sum() == pytest.approx(100)
+        middle[team] = shares["middle third"].round().tolist()
+    assert middle == {"home": [9, 7, 11, 9, 15], "away": [11, 9, 14, 9, 11]}  # from the left wing to the right wing

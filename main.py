@@ -4,10 +4,11 @@
 
 Load the match and its events, check both, measure both teams in every frame,
 tell who has the ball and when the game is stopped, compare each team with and
-without the ball in open play, follow its shape in the seconds after the ball
-changes hands, count passes, shots and goals, and list what happens around the
-game (goals, substitutions, cards). The next steps (normal profile, deviation,
-change detection, report) will plug in here.
+without the ball in open play, find its average places and who stands there,
+follow its shape in the seconds after the ball changes hands, count passes,
+shots and goals, and list what happens around the game (goals, substitutions,
+cards). The next steps (normal profile, deviation, change detection, report)
+will plug in here.
 """
 import time
 
@@ -20,11 +21,13 @@ from prometheus.match_context import context_events, score_state
 from prometheus.metrica_adapter import AWAY_PATH, GOALKEEPERS, HOME_PATH, load_match
 from prometheus.metrica_events import EVENTS_PATH, load_events
 from prometheus.phases import balls_won, phase_tables, play_state, turnovers
+from prometheus.places import average_places, find_places, looks, places_moved
 from prometheus.possession import team_in_possession
 from prometheus.schema import BALL, attack_direction, turn, validate, validate_events
 from prometheus.shape import OWN_GOAL_X
 from prometheus.team_metrics import match_metrics
 from prometheus.time_windows import PHASE_COVERAGE, frames_in, window_means
+from prometheus.zones import THIRDS, zone_shares, zones
 
 SUMMARY = {  # column -> name in the printed table
     "line_height": "Back line from own goal line (m)",
@@ -75,6 +78,17 @@ def phase_averages(phases):
     return pd.DataFrame({f"{phase} P{period}": rows[list(SUMMARY)].mean()
                          for phase, table in phases.items()
                          for period, rows in table.groupby("period")}).rename(index=SUMMARY)
+
+
+def place_table(average):
+    """One table for one team: its places in each half, and who stands there most. average: per period and place."""
+    columns = {}
+    for period, places in average.groupby(level="period"):
+        places = places.droplevel("period")
+        columns[f"ahead P{period}"], columns[f"left P{period}"] = places["ahead"].round(1), places["left"].round(1)
+        columns[f"stands there P{period}"] = [f"{player} {share:.0%}" for player, share
+                                              in zip(places["player_id"], places["share"])]
+    return pd.DataFrame(columns)
 
 
 def reaction(table, balls):
@@ -149,11 +163,33 @@ def main():
             print(f"  {team} {word}: {line[frame]:.1f} m from own goal line "
                   f"at period {int(moment['period'])}, {mmss(moment['timestamp'])}")
 
+    print("\nAverage places without the ball in open play, in meters from the centre of the team (ahead of it, "
+          "to its left),\nand who stands there most, first half (P1) and second half (P2):")
+    for team in phases:
+        view, moved = turn(match, direction[team]), {}
+        for phase, table in phases[team].items():
+            rows = looks(view, table, team, GOALKEEPERS[team])
+            average = average_places(find_places(rows, rows["period"]), ["period"])
+            moved[phase] = places_moved(average, 1, 2).mean()
+            if phase == "without":
+                print(place_table(average).rename_axis(index=None, columns=team).to_string())
+        print(f"  from P1 to P2 the ten places move by {moved['without']:.1f} m on average, "
+              f"with the ball by {moved['with']:.1f} m")
+
+    print("\nWhere the ball is while a team has it in open play, % of the time (the team attacks to the right):")
+    ball = match[match["team"] == BALL].set_index("frame")
+    for team in phases:
+        has_it = ball.loc[phases[team]["with"]["ball_depth"].dropna().index]
+        shares = zone_shares(turn(has_it, direction[team]))
+        print(shares.round().astype(int).rename_axis(index=None, columns=team).to_string())
+
     won = balls_won(match, owner, state)
     print("\nBalls won in open play:")
     for team in phases:
-        place = turn(won, direction[team]).loc[won["team"] == team, "x"] - OWN_GOAL_X
-        print(f"  {team}: {len(place)}, on average {place.mean():.1f} m from own goal line")
+        place = turn(won[won["team"] == team], direction[team])
+        thirds = zones(place)["third"].value_counts()
+        print(f"  {team}: {len(place)} ({', '.join(f'{third} {thirds[third]}' for third in THIRDS)}), "
+              f"on average {(place['x'] - OWN_GOAL_X).mean():.1f} m from own goal line")
 
     changes = turnovers(match, owner, state)
     print("\nThe ball changes hands in open play (a team had it for 3 s or longer, then the opponents get it):")
