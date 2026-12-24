@@ -11,5 +11,6 @@ event_metrics    passes, shots, goals and the score, and pressing (PPDA)
 possession       which team has the ball in every frame
 phases           open play, set pieces and stoppages; each team with and without the ball; balls won and lost
 event_windows    the seconds around an event, for example after losing the ball
+match_context    goals, cards, substitutions, long stoppages and half-time in one list; who is ahead in every frame
 pitch, display   drawing and small helpers for figures and printed reports
 """
