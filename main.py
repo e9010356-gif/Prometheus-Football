@@ -5,16 +5,18 @@
 Load the match and its events, check both, measure both teams in every frame,
 tell who has the ball and when the game is stopped, compare each team with and
 without the ball in open play, follow its shape in the seconds after the ball
-changes hands, and count passes, shots and goals. The next steps (normal
-profile, deviation, change detection, report) will plug in here.
+changes hands, count passes, shots and goals, and list what happens around the
+game (goals, substitutions, cards). The next steps (normal profile, deviation,
+change detection, report) will plug in here.
 """
 import time
 
 import pandas as pd
 
 from prometheus.display import mmss
-from prometheus.event_metrics import half_totals, pressing, score_timeline
+from prometheus.event_metrics import half_totals, pressing
 from prometheus.event_windows import around, average, change
+from prometheus.match_context import context_events, score_state
 from prometheus.metrica_adapter import AWAY_PATH, GOALKEEPERS, HOME_PATH, load_match
 from prometheus.metrica_events import EVENTS_PATH, load_events
 from prometheus.phases import balls_won, phase_tables, play_state, turnovers
@@ -40,6 +42,7 @@ SUMMARY = {  # column -> name in the printed table
 SOON = 5               # seconds: the "five-second rule" of many coaches, lose the ball and win it straight back
 LATER = [2, SOON, 10]  # seconds after the ball changes hands
 FOLLOWED = ["width", "line_height", "ball_depth"]
+ENOUGH = 2             # minutes: an average over less than this tells more about the moment than about the team
 EVENT_SUMMARY = {
     "passes": "Passes",
     "pass_accuracy": "Passes completed (%)",
@@ -87,6 +90,22 @@ def reaction(table, balls):
     rows["Balls that still count"] = [f"{count:.0f}" for count in (start["events"], *since["events"])]
     columns = ["that moment"] + [f"{seconds} s later" for seconds in LATER]
     return pd.DataFrame.from_dict(rows, orient="index", columns=columns)
+
+
+def pressure_by_score(table, score, state, phases):
+    """One row per score, in time order: how long it lasts, and how near each team is to the ball of the opponents.
+
+    With less than ENOUGH minutes without the ball there is no answer.
+    """
+    at, minute = [table["period"], score["home"], score["away"]], frames_in(table, 1)
+    columns = {"lasts (min)": table.groupby(at).size() / minute,
+               "open play (min)": (state == "open play").groupby(at).sum() / minute}
+    for team, split in phases.items():
+        distance = split["without"]["ball_distance"].groupby(at)
+        columns[f"{team} (m)"] = distance.mean().where(distance.count() >= ENOUGH * minute)
+    summary = pd.DataFrame(columns)
+    summary.index = [f"{home}-{away} in period {period}" for period, home, away in summary.index]
+    return summary
 
 
 def event_totals(events):
@@ -162,10 +181,17 @@ def main():
         print(f"  {team}: opponents' passes per defensive action (PPDA) {ppda.iloc[0]:.1f} -> {ppda.iloc[-1]:.1f}, "
               f"nearest player to the ball {nearest.iloc[0]:.1f} -> {nearest.iloc[-1]:.1f} m")
 
-    print("\nScore:")
-    for goal in score_timeline(events).itertuples():
-        scorer = f"own goal by {goal.player_id}" if goal.own_goal else goal.player_id
-        print(f"  {goal.home}-{goal.away} at period {goal.period}, {mmss(goal.timestamp)}: {goal.team} ({scorer})")
+    print("\nWhat happens around the game, with the score after it:")
+    for event in context_events(match, events, state).itertuples():
+        print(f"  {event.home}-{event.away} at period {event.period}, {mmss(event.timestamp)}: {event.what}")
+
+    score = score_state(events, tables["home"])
+    lasts = score["home_state"].value_counts() / frames_in(tables["home"], 1)
+    print("Home is " + ", ".join(f"{word} for {lasts.get(word, 0):.1f} min" for word in ("ahead", "level", "behind")))
+
+    print("\nNearest player to the ball while the opponents have it, at each score "
+          f"(- = less than {ENOUGH} min of that, no answer):")
+    print(pressure_by_score(tables["home"], score, state, phases).round(1).to_string(na_rep="-"))
 
     print(f"\nDone in {time.perf_counter() - start:.1f} s")
 

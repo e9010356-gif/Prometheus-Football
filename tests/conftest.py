@@ -15,6 +15,7 @@ import os
 import pandas as pd
 import pytest
 
+from prometheus.match_context import context_events
 from prometheus.metrica_adapter import AWAY_PATH, GOALKEEPERS, HOME_PATH, load_match
 from prometheus.metrica_events import EVENTS_PATH, load_events
 from prometheus.phases import phase_tables, play_state
@@ -85,3 +86,9 @@ def real_events(real_match):
     if not os.path.exists(EVENTS_PATH):
         pytest.skip("Metrica event file not in data/raw (see README, Quick start)")
     return load_events(EVENTS_PATH, real_match)
+
+
+@pytest.fixture(scope="session")
+def real_context(real_match, real_events, real_state):
+    """What happens around the real match: goals, cards, substitutions, long stoppages, half-time."""
+    return context_events(real_match, real_events, real_state)

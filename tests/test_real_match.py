@@ -7,7 +7,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from prometheus.display import mmss
 from prometheus.event_metrics import half_totals, pressing, score_timeline
+from prometheus.match_context import context_events, score_state
 from prometheus.metrica_adapter import AWAY_PATH, GOALKEEPERS, HOME_PATH, load_tracking
 from prometheus.phases import balls_won, play_state
 from prometheus.possession import team_in_possession
@@ -234,3 +236,81 @@ def test_a_live_match_gives_the_same_labels_eight_seconds_later(real_match, real
     so_far = real_match[(real_match["period"] == 1) & (real_match["timestamp"] <= seconds)]
     live = play_state(so_far, GOALKEEPERS).iloc[:-200]
     pd.testing.assert_series_equal(live, real_state.loc[live.index])
+
+
+def test_what_happens_around_the_match(real_context):
+    found = [(event.period, mmss(event.timestamp), f"{event.home}-{event.away}", event.what)
+             for event in real_context.itertuples()]
+    assert found == [
+        (1, "01:31", "1-0", "goal, home (Player9)"),
+        (1, "28:19", "1-0", "end of a long stoppage (02:41)"),
+        (1, "31:08", "1-0", "substitution, home (Player12 for Player1)"),
+        (1, "32:48", "1-0", "yellow card, home (Player5)"),
+        (2, "00:00", "1-0", "half-time"),
+        (2, "10:48", "1-1", "goal, away (own goal by Player5)"),
+        (2, "12:29", "2-1", "goal, home (Player10)"),
+        (2, "18:30", "3-1", "goal, home (Player9)"),
+        (2, "23:33", "3-1", "substitution, away (Player26 for Player24)"),
+        (2, "23:44", "3-1", "substitution, away (Player27 for Player22)"),
+        (2, "26:23", "3-1", "substitution, home (Player13 for Player6)"),
+        (2, "28:01", "3-1", "end of a long stoppage (02:12)"),
+        (2, "32:04", "3-1", "substitution, away (Player28 for Player19)"),
+        (2, "33:24", "3-1", "substitution, home (Player14 for Player10)"),
+        (2, "36:27", "3-1", "yellow card, away (Player26)"),
+        (2, "38:13", "3-1", "yellow card, home (Player14)"),
+        (2, "43:59", "3-1", "yellow card, away (Player15)"),
+    ]
+
+
+def test_players_change_at_the_halfway_line_while_the_game_is_stopped(real_match, real_context, real_state):
+    # The list only looks at names that end and begin. If it is right, both players stand at the right place then.
+    changes = real_context[real_context["kind"] == "substitution"]
+    assert set(real_state[changes["frame"]]) == {"stopped"}
+    for name in ("player_id", "replaced_id"):
+        place = tracked(real_match, changes["frame"], changes[name])
+        assert np.abs(place[:, 0]).max() < 1                # on the halfway line ...
+        assert np.abs(np.abs(place[:, 1]) - 34).max() < 2.5  # ... at the touchline
+
+
+def test_cards_are_shown_while_the_game_is_stopped(real_context, real_state):
+    cards = real_context[real_context["kind"] == "yellow_card"]
+    assert len(cards) == 4 and set(real_state[cards["frame"]]) == {"stopped"}
+
+
+def test_the_positions_know_about_the_goals_too(real_match, real_events, real_context):
+    # After a goal the ball lies on the centre spot, everybody is in his own half, and the other team kicks off.
+    kick_offs = real_events.loc[real_events["outcome"] == "kick_off", "frame"]
+    direction = attack_direction(real_match, GOALKEEPERS["home"])
+    for goal in real_context[real_context["kind"] == "goal"].itertuples():
+        rows = real_match[real_match["frame"] == kick_offs[kick_offs > goal.frame].min()]
+        ball, players = rows[rows["team"] == BALL].iloc[0], rows[rows["team"] != BALL]
+        assert np.hypot(ball["x"], ball["y"]) < 1
+        assert (players["x"] * direction[goal.period] * np.where(players["team"] == "home", 1, -1)).max() < 1
+        nearest = np.hypot(players["x"] - ball["x"], players["y"] - ball["y"]).idxmin()
+        assert players["team"][nearest] != goal.team
+
+
+def test_how_long_the_home_team_is_ahead(real_events, real_tables):
+    score = score_state(real_events, real_tables["home"])
+    minutes = score.groupby(["home", "away", "home_state", "away_state"]).size() / 1500
+    assert minutes.to_dict() == pytest.approx({
+        (0, 0, "level", "level"): 1.53, (1, 0, "ahead", "behind"): 56.79, (1, 1, "level", "level"): 1.69,
+        (2, 1, "ahead", "behind"): 6.02, (3, 1, "ahead", "behind"): 30.65}, abs=0.006)
+
+
+@pytest.mark.parametrize("now", [42700, 90010, 106600, 113500])
+def test_a_live_match_gives_the_same_list(real_match, real_events, real_context, now):
+    # A change of players is sure one frame later, the end of a long stoppage eight seconds later.
+    so_far = real_match[real_match["frame"] <= now]
+    live = context_events(so_far, real_events[real_events["frame"] <= now], play_state(so_far, GOALKEEPERS))
+    sure = real_context["frame"] < np.where(real_context["kind"] == "long_stoppage", now - 200, now)
+    assert live["what"].tolist() == real_context.loc[sure, "what"].tolist()
+    assert live["frame"].tolist() == real_context.loc[sure, "frame"].tolist()
+
+
+def test_the_away_team_closes_down_less_after_the_last_goal(real_phases, real_context):
+    last_goal = real_context.loc[real_context["kind"] == "goal", "frame"].iloc[-1]
+    for team, expected in (("away", [5.03, 5.31, 6.64]), ("home", [6.06, 5.93, 5.78])):
+        table = real_phases[team]["without"]
+        part = np.where(table["period"] == 1, 0, np.where(table.index < last_goal, 1, 2))
+        assert table["ball_distance"].groupby(part).mean().tolist() == pytest.approx(expected, abs=0.006)
