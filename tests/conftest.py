@@ -18,6 +18,7 @@ import pytest
 from prometheus.match_context import context_events
 from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_match
 from prometheus.metrica_events import EVENTS_PATH, load_events
+from prometheus.normal_profile import match_normals
 from prometheus.phases import phase_tables, play_state
 from prometheus.places import looks
 from prometheus.possession import team_in_possession
@@ -86,6 +87,12 @@ def real_looks(real_match, real_phases):
     """The outfield players of both teams once per second, with and without the ball."""
     return {(team, phase): looks(normalize_direction(real_match, team), table, team)
             for team, split in real_phases.items() for phase, table in split.items()}
+
+
+@pytest.fixture(scope="session")
+def real_normals(real_phases, real_looks):
+    """What is normal in each half of the real match, and what is remembered of it."""
+    return match_normals(real_phases, real_looks)
 
 
 @pytest.fixture(scope="session")

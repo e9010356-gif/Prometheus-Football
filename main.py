@@ -5,10 +5,10 @@
 Load the match and its events, check both, measure both teams in every frame,
 tell who has the ball and when the game is stopped, compare each team with and
 without the ball in open play, find its average places and who stands there,
-follow its shape in the seconds after the ball changes hands, count passes,
-shots and goals, and list what happens around the game (goals, substitutions,
-cards). The next steps (normal profile, deviation, change detection, report)
-will plug in here.
+learn what is normal for it, follow its shape in the seconds after the ball
+changes hands, count passes, shots and goals, and list what happens around the
+game (goals, substitutions, cards). The next steps (deviation, change
+detection, report) will plug in here.
 """
 import time
 
@@ -20,6 +20,7 @@ from prometheus.event_windows import around, average, change
 from prometheus.match_context import context_events, score_state
 from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_match
 from prometheus.metrica_events import EVENTS_PATH, load_events
+from prometheus.normal_profile import RANGE, START, match_normals, save_normals, usual_distance
 from prometheus.phases import balls_won, phase_tables, play_state, turnovers
 from prometheus.places import average_places, find_places, looks, places_moved
 from prometheus.possession import team_in_possession
@@ -29,6 +30,8 @@ from prometheus.team_metrics import match_metrics
 from prometheus.time_windows import PHASE_COVERAGE, frames_in, window_means
 from prometheus.zones import THIRDS, zone_shares, zones
 
+MATCH = "Sample_Game_1"
+NORMALS_PATH = f"profiles/{MATCH}.json"
 SUMMARY = {  # column -> name in the printed table
     "line_height": "Back line from own goal line (m)",
     "line_opp_gap": "Back line to opponents' centre (m)",
@@ -94,6 +97,21 @@ def place_table(average):
     return pd.DataFrame(columns)
 
 
+def normal_table(normals, phases, team, minutes):
+    """One table for one team: what is normal in each half +/- how far an average of the last `minutes` may be from it.
+
+    normals: from match_normals(), phases: from phase_tables()
+    """
+    columns = {}
+    for (whose, phase, period), normal in normals.items():
+        if whose == team:
+            usually = phases[team][phase]["n_players"].notna().mean() * minutes * 60  # seconds of this phase in them
+            around = RANGE * usual_distance(phase, usually, normal.seconds)
+            columns[f"{phase} P{period}"] = [f"{normal.average[metric]:.1f} +/- {around[metric]:.1f}"
+                                             for metric in SUMMARY]
+    return pd.DataFrame(columns, index=list(SUMMARY.values()))
+
+
 def reaction(table, balls):
     """How a team follows after the ball changes hands: the average at that moment, and the change since then.
 
@@ -149,6 +167,8 @@ def main():
     state = play_state(match)
     phases = phase_tables(tables, owner, state)
     direction = {team: attack_direction(match, team) for team in TEAMS}
+    seen = {(team, phase): looks(turn(match, direction[team]), table, team)
+            for team, split in phases.items() for phase, table in split.items()}
 
     print("How much of the match is played, from the positions alone:")
     describe_play(state, owner, tables["home"])
@@ -169,15 +189,24 @@ def main():
     print("\nAverage places without the ball in open play, in meters from the centre of the team (ahead of it, "
           "to its left),\nand who stands there most, first half (P1) and second half (P2):")
     for team in phases:
-        view, moved = turn(match, direction[team]), {}
-        for phase, table in phases[team].items():
-            rows = looks(view, table, team)
+        moved = {}
+        for phase in phases[team]:
+            rows = seen[team, phase]
             average = average_places(find_places(rows, rows["period"]), ["period"])
             moved[phase] = places_moved(average, 1, 2).mean()
             if phase == "without":
                 print(place_table(average).rename_axis(index=None, columns=team).to_string())
         print(f"  from P1 to P2 the ten places move by {moved['without']:.1f} m on average, "
               f"with the ball by {moved['with']:.1f} m")
+
+    normals, remembered = match_normals(phases, seen)
+    print(f"\nWhat is normal: learned from the first {START} minutes of each half, and the second half also remembers "
+          "the first one.\n+/- = the normal range: when nothing changes, 19 of 20 averages of the last 5 minutes "
+          "are within it:")
+    for team in phases:
+        print(normal_table(normals, phases, team, 5).rename_axis(columns=team).to_string())
+    save_normals(NORMALS_PATH, MATCH, remembered)
+    print(f"Saved for later matches of these teams: {NORMALS_PATH}")
 
     print("\nWhere the ball is while a team has it in open play, % of the time (the team attacks to the right):")
     ball = match[match["team"] == BALL].set_index("frame")

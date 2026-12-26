@@ -11,12 +11,14 @@ from prometheus.display import mmss
 from prometheus.event_metrics import half_totals, pressing, score_timeline
 from prometheus.match_context import context_events, score_state
 from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_tracking
+from prometheus.normal_profile import (METRICS, MINUTE_NOISE, RANGE, load_normals, minute_noise, normal_over_time,
+                                       save_normals, usual_distance)
 from prometheus.phases import balls_won, play_state
-from prometheus.places import average_places, find_places, places_moved, player_places
+from prometheus.places import FROM_CENTRE, average_places, find_places, places_moved, player_places, settle
 from prometheus.possession import team_in_possession
 from prometheus.schema import BALL, attack_direction, turn, validate, validate_events
 from prometheus.time_windows import (MIN_COVERAGE, PHASE_COVERAGE, WINDOWS, LiveWindow, frames_in, noise_floor,
-                                     window_means)
+                                     window_means, window_seconds)
 from prometheus.zones import zone_shares
 
 
@@ -392,3 +394,79 @@ def test_where_the_ball_is_while_a_team_has_it(real_match, real_phases):
         assert shares.to_numpy().sum() == pytest.approx(100)
         middle[team] = shares["middle third"].round().tolist()
     assert middle == {"home": [9, 7, 11, 9, 15], "away": [11, 9, 14, 9, 11]}  # from the left wing to the right wing
+
+
+def test_what_is_normal_for_each_team(real_normals):
+    # The first 15 minutes of each half; the second half is mixed with the whole first one.
+    normals, remembered = real_normals
+    columns = ["width", "line_height", "ball_distance"]
+    found = {(team, period): [normal.seconds, *normal.average[columns]]
+             for (team, phase, period), normal in normals.items() if phase == "without"}
+    assert found["home", 1] == pytest.approx([285.60, 35.18, 34.11, 5.69], abs=0.006)
+    assert found["home", 2] == pytest.approx([482.12, 36.03, 30.92, 5.92], abs=0.006)
+    assert found["away", 1] == pytest.approx([155.40, 36.10, 38.99, 5.16], abs=0.006)
+    assert found["away", 2] == pytest.approx([466.32, 38.15, 34.85, 5.17], abs=0.006)
+    # Player 1 is the right back of the home team until he is hurt. After half-time it is player 7, at once.
+    assert shirts(normals["home", "without", 1].places) == [2, 3, 4, 1, 7, 6, 5, 8, 9, 10]
+    assert shirts(normals["home", "without", 2].places) == [2, 3, 4, 7, 12, 6, 5, 8, 10, 9]
+    assert [round(remembered["away", phase, 1].seconds) for phase in ("with", "without")] == [747, 670]
+
+
+def test_most_averages_are_within_the_normal_range(real_phases):
+    # With the range of two usual distances it should be 95% if nothing ever changed. Without the seconds of play
+    # behind each average, or with the noise of the first 15 minutes, it is far less (checks/plot_normal.py).
+    inside = {}
+    for minutes in (1, 5, 10):
+        values = []
+        for split in real_phases.values():
+            for phase, table in split.items():
+                normal, seconds = normal_over_time(table, minutes), window_seconds(table, minutes)
+                away = window_means(table, METRICS, minutes, PHASE_COVERAGE) - normal[METRICS]
+                values.append((away / usual_distance(phase, seconds, normal["seconds"])).to_numpy().ravel())
+        values = np.concatenate(values)
+        inside[minutes] = (np.abs(values[~np.isnan(values)]) <= RANGE).mean()
+    assert inside == pytest.approx({1: 0.939, 5: 0.927, 10: 0.933}, abs=0.002)
+
+
+def test_the_noise_of_this_match_is_the_noise_of_the_table(real_phases):
+    for phase, used in MINUTE_NOISE.items():
+        halves = [half for split in real_phases.values() for _, half in split[phase].groupby("period")]
+        typical = np.exp(np.log(pd.DataFrame([minute_noise(half) for half in halves])).mean())
+        assert (typical / pd.Series(used)).between(0.9, 1.12).all()
+
+
+def test_the_second_half_can_begin_with_the_file_of_the_first_one(tmp_path, real_phases, real_normals):
+    path = tmp_path / "match.json"
+    save_normals(path, "Sample_Game_1", {key: normal for key, normal in real_normals[1].items() if key[2] == 1})
+    saved = load_normals(path)
+    assert len(saved) == 4
+    for (team, phase, _), first in saved.items():
+        table = real_phases[team][phase]
+        second = table[table["period"] == 2]
+        whole, alone = normal_over_time(table, 5).loc[second.index], normal_over_time(second, 5, before=first)
+        assert np.allclose(alone, whole, rtol=0, atol=0.001, equal_nan=True)
+        # At the end of the learning time it is the same as match_normals() says.
+        normal = real_normals[0][team, phase, 2]
+        assert alone.iloc[-1].to_dict() == pytest.approx({**normal.average, "seconds": normal.seconds}, abs=0.001)
+
+
+def test_a_live_match_has_the_same_normal(real_phases):
+    table = real_phases["away"]["without"]
+    everything = normal_over_time(table, 5)
+    for frame in (20_000, 72_000, 100_000):
+        pd.testing.assert_frame_equal(normal_over_time(table.loc[:frame], 5), everything.loc[:frame])
+
+
+def test_the_places_leave_the_normal_when_the_away_team_changes(real_looks, real_normals):
+    # In minutes 40 to 45 of the first half (test above: 40:03). No other five minutes with that much play are so far.
+    for phase, expected in (("without", 5.6), ("with", 6.5)):
+        rows, normal = real_looks["away", phase], real_normals[0]["away", phase, 1].places
+        away = {}
+        for begin in range(15, 45, 5):
+            minute = rows["timestamp"] / 60
+            part = rows[(rows["period"] == 1) & (minute > begin) & (minute <= begin + 5)]
+            if part["frame"].nunique() >= 60:
+                way = settle(part, normal)[0][FROM_CENTRE] - normal[FROM_CENTRE]
+                away[begin] = np.hypot(way["ahead"], way["left"]).mean()
+        assert max(away, key=away.get) == 40 and away[40] == pytest.approx(expected, abs=0.05)
+        assert max(value for begin, value in away.items() if begin != 40) < 0.65 * expected
