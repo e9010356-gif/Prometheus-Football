@@ -1,8 +1,8 @@
 import matplotlib.pyplot as plt
-from prometheus.display import AWAY_COLOR, HOME_COLOR
-from prometheus.metrica_adapter import AWAY_GK, AWAY_PATH, HOME_PATH, filter_time, load_tracking
-from metrics import GOALKEEPER, get_outfield_players, own_goal_x, last_defender_gap
-from prometheus.pitch import draw_pitch, PENALTY_AREA_DEPTH
+from prometheus.drawing import AWAY_COLOR, HOME_COLOR, draw_pitch
+from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, filter_time, load_tracking
+from metrics import AWAY_GK, GOALKEEPER, get_outfield_players, own_goal_x, last_defender_gap
+from prometheus.pitch import PENALTY_AREA_DEPTH
 from plot_two_halves import draw_team
 
 PERIOD = 1

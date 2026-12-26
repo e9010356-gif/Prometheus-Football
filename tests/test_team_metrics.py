@@ -3,7 +3,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from prometheus.metrica_adapter import GOALKEEPERS
 from prometheus.shape import hull_areas, shape_series
 from prometheus.team_metrics import match_metrics
 
@@ -50,33 +49,33 @@ EXPECTED = {
 @pytest.mark.parametrize("team", ["home", "away"])
 @pytest.mark.parametrize("period", [1, 2])
 def test_metrics_worked_out_by_hand(tiny_match, team, period):
-    table = match_metrics(tiny_match, GOALKEEPERS)[team]
+    table = match_metrics(tiny_match)[team]
     row = table[table["period"] == period].iloc[0]
     for metric, value in EXPECTED[team].items():
         assert row[metric] == pytest.approx(value), metric
 
 
 def test_stretch_index_is_the_average_distance_to_the_centre(tiny_match):
-    table = match_metrics(tiny_match, GOALKEEPERS)["home"]
+    table = match_metrics(tiny_match)["home"]
     home = tiny_match[(tiny_match["team"] == "home") & (tiny_match["period"] == 1)].iloc[1:]  # no goalkeeper
     by_hand = [((x + 18) ** 2 + y ** 2) ** 0.5 for x, y in zip(home["x"], home["y"])]
     assert table["stretch_index"].iloc[0] == pytest.approx(sum(by_hand) / 10)
 
 
 def test_a_push_up_of_the_back_line_shows_one_to_one(tiny_match):
-    before = match_metrics(tiny_match, GOALKEEPERS)["home"]
+    before = match_metrics(tiny_match)["home"]
     back = tiny_match["player_id"].astype(str).str.startswith("home_back")
     direction = tiny_match["period"].map({1: 1, 2: -1})
     tiny_match.loc[back, "x"] += 5 * direction[back]  # 5 m towards the opponents' goal
-    after = match_metrics(tiny_match, GOALKEEPERS)["home"]
+    after = match_metrics(tiny_match)["home"]
     assert (after["line_height"] - before["line_height"]).tolist() == pytest.approx([5, 5])
     assert (after["line_opp_gap"] - before["line_opp_gap"]).tolist() == pytest.approx([-5, -5])
 
 
 def test_when_the_whole_game_moves_only_the_position_changes(tiny_match):
-    before = match_metrics(tiny_match, GOALKEEPERS)["home"]
-    tiny_match.loc[~tiny_match["player_id"].isin(GOALKEEPERS.values()), "x"] += 4  # both teams, same way
-    after = match_metrics(tiny_match, GOALKEEPERS)["home"]
+    before = match_metrics(tiny_match)["home"]
+    tiny_match.loc[~tiny_match["is_goalkeeper"], "x"] += 4  # both teams, same way
+    after = match_metrics(tiny_match)["home"]
     assert (after["line_height"] - before["line_height"]).tolist() == pytest.approx([4, -4])
     assert (after["line_opp_gap"] - before["line_opp_gap"]).tolist() == pytest.approx([0, 0])
 
@@ -85,16 +84,16 @@ def test_estimated_positions_are_not_used(tiny_match):
     # A hidden player may carry a guessed position, but no metric may use it (design rule: fresh data only).
     guess = tiny_match["player_id"] == "home_back_-15"
     tiny_match.loc[guess, ["x", "confidence", "is_visible"]] = [0.0, 0.2, False]
-    table = match_metrics(tiny_match, GOALKEEPERS)["home"]
+    table = match_metrics(tiny_match)["home"]
     assert table["n_players"].tolist() == [9, 9]
     assert table["last_defender_depth"].tolist() == pytest.approx([22.5, 22.5])
 
 
 def test_a_hidden_goalkeeper_leaves_a_gap(tiny_match):
     later = tiny_match[tiny_match["period"] == 1].assign(frame=3, timestamp=0.08)  # one more moment
-    later.loc[later["player_id"] == GOALKEEPERS["home"], "is_visible"] = False     # where he is not seen
+    later.loc[later["player_id"] == "home_keeper", "is_visible"] = False     # where he is not seen
     match = pd.concat([tiny_match, later], ignore_index=True)
-    row = match_metrics(match, GOALKEEPERS)["home"].loc[3]
+    row = match_metrics(match)["home"].loc[3]
     assert np.isnan(row["gk_depth"]) and np.isnan(row["gk_gap"])  # not filled in
     assert row["last_defender_depth"] == pytest.approx(22.5)      # everything else is still measured
 
@@ -102,14 +101,14 @@ def test_a_hidden_goalkeeper_leaves_a_gap(tiny_match):
 def test_a_ball_out_of_view_has_no_place(tiny_match):
     ball = tiny_match["team"] == "ball"
     tiny_match.loc[ball, ["confidence", "is_visible"]] = [0.2, False]  # a tracker may still guess where it is
-    table = match_metrics(tiny_match, GOALKEEPERS)["home"]
+    table = match_metrics(tiny_match)["home"]
     assert table[["ball_depth", "ball_distance"]].isna().all(axis=None)
     assert table["line_height"].notna().all()
 
 
 def test_too_few_players_give_no_answer(tiny_match):
-    few = tiny_match[tiny_match["player_id"].isin([GOALKEEPERS["home"], "home_back_-15", "home_back_15"])]
-    shape = shape_series(few, "home", GOALKEEPERS["home"])
+    few = tiny_match[tiny_match["player_id"].isin(["home_keeper", "home_back_-15", "home_back_15"])]
+    shape = shape_series(few, "home")
     assert shape["hull_area"].isna().all()    # two points have no area
     assert shape["line_height"].isna().all()  # and make no three lines
 

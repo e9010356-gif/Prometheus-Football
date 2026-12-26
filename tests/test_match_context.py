@@ -23,8 +23,8 @@ def a_match(**players):
         now = (1 if frame <= HALF else 2, frame, float((frame - 1) % HALF + 1))
         for place, (name, (first, last)) in enumerate(everybody.items()):
             if first <= frame <= last:
-                rows.append((*now, "home" if name[0] == "h" else "away", name, float(place), 0.0, 1.0, True))
-        rows.append((*now, BALL, BALL, 0.0, 0.0, 1.0, True))
+                rows.append((*now, "home" if name[0] == "h" else "away", name, False, float(place), 0.0, 1.0, True))
+        rows.append((*now, BALL, BALL, False, 0.0, 0.0, 1.0, True))
     match = pd.DataFrame(rows, columns=COLUMNS)
     return match.astype({"team": "category", "player_id": "category"})
 

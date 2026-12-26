@@ -1,7 +1,7 @@
 """Team shape metrics on the common schema (Day 10).
 
 One row per frame for one team, outfield players only (the goalkeeper has
-his own metrics in goalkeeper.py). Call it on normalize_direction(match, gk),
+his own metrics in goalkeeper.py). Call it on normalize_direction(match, team),
 so the team attacks to the right and the numbers mean the same thing in
 both halves and for both teams:
 
@@ -26,16 +26,17 @@ both halves and for both teams:
 import numpy as np
 import pandas as pd
 
+from prometheus.pitch import HALF_LENGTH
+
 COLLINEAR_EPS = 1e-9  # m^2: a cross product this small counts as "on one line" (rounding noise)
-OWN_GOAL_X = -52.5    # own goal line in the team's own view (normalize_direction)
+OWN_GOAL_X = -HALF_LENGTH  # own goal line in the team's own view (normalize_direction)
 BACK_LINE = 4         # the 4 deepest outfield players form the back line
 FRONT_LINE = 2        # the 2 most advanced form the attack; everybody in between is midfield
 
 
-def outfield_rows(df, team, goalkeeper):
+def outfield_rows(df, team):
     """Visible rows of one team's outfield players (goalkeeper and ball left out)."""
-    mask = (df["team"] == team) & (df["player_id"] != goalkeeper) & df["is_visible"]
-    return df[mask]
+    return df[(df["team"] == team) & ~df["is_goalkeeper"] & df["is_visible"]]
 
 
 def frame_arrays(players):
@@ -129,9 +130,9 @@ def line_metrics(xs):
     return line_height, def_mid_gap, mid_att_gap
 
 
-def shape_series(df, team, goalkeeper):
+def shape_series(df, team):
     """Return a DataFrame indexed by frame with the team's shape metrics."""
-    players = outfield_rows(df, team, goalkeeper)
+    players = outfield_rows(df, team)
     by_frame = players.groupby("frame")
 
     out = pd.DataFrame({

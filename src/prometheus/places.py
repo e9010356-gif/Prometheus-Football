@@ -22,12 +22,14 @@ matches, and with the ball, when the players roam more, in 24 of 32 trials (chec
   find_places()     the places of a team; with parts (halves, before and after a goal) one map for each part
   average_places()  one row per place: where it is, and who stands there most
   places_moved()    how far every place is from where it was in another part
+  player_places()   one row per player: the place on which he stands most
+  changed_places()  the players who stand on another place than in another part
 """
 import numpy as np
 import pandas as pd
 from scipy.optimize import linear_sum_assignment
 
-from prometheus.shape import outfield_rows
+from prometheus.shape import FRONT_LINE, outfield_rows
 from prometheus.time_windows import frames_in
 
 ENOUGH = 30       # seconds: fewer looks than this tell more about the moment than about the team, no answer
@@ -35,7 +37,7 @@ MAX_ROUNDS = 200  # a whole match needs 5 to 50
 FROM_CENTRE = ["ahead", "left"]
 
 
-def looks(view, table, team, goalkeeper):
+def looks(view, table, team):
     """The outfield players of a team once per second of play: one row per player and look.
 
     view:  the match with this team attacking to the right (normalize_direction)
@@ -48,7 +50,7 @@ def looks(view, table, team, goalkeeper):
     """
     usual = table["n_players"].mode().max()  # no frame that counts: NaN, and nothing is equal to that
     chosen = table.index[table["n_players"] == usual][::frames_in(table, 1 / 60)]
-    rows = outfield_rows(view[view["frame"].isin(chosen)], team, goalkeeper).sort_values("frame", kind="stable")
+    rows = outfield_rows(view[view["frame"].isin(chosen)], team).sort_values("frame", kind="stable")
     rows = rows[["period", "frame", "timestamp", "player_id", "x", "y"]].astype({"player_id": str})
     from_centre = rows[["x", "y"]] - rows.groupby("frame")[["x", "y"]].transform("mean")
     return rows.assign(ahead=from_centre["x"], left=from_centre["y"]).reset_index(drop=True)
@@ -119,3 +121,23 @@ def places_moved(average, before, after):
     """How far every place has moved from one part to another, in meters. average: from average_places() with parts."""
     way = average.loc[after, FROM_CENTRE] - average.loc[before, FROM_CENTRE]
     return np.hypot(way["ahead"], way["left"])
+
+
+def player_places(stands, parts=()):
+    """The place of every player: the one on which he stands most. stands, parts: as in average_places()."""
+    looks_at = stands.groupby([*parts, "player_id", "place"]).size().rename("looks").reset_index("place")
+    most = looks_at.sort_values("looks", ascending=False, kind="stable")
+    return most.loc[~most.index.duplicated(), "place"].sort_index()
+
+
+def changed_places(stands, part, before, after):
+    """The players who stand on another place than before: one row for each, with his place then (was) and now.
+
+    stands: from find_places(), with a column `part` that has the values before and after
+    Who only plays in one of the two parts is not in the list. The front line is left out when it swaps
+    places with itself: forwards do that all the time.
+    """
+    own = player_places(stands, [part])
+    table = pd.DataFrame({"was": own.loc[before], "now": own.loc[after]}).dropna().astype(int)
+    swap = table.min(axis=1) > stands["place"].max() - FRONT_LINE
+    return table[(table["was"] != table["now"]) & ~swap]

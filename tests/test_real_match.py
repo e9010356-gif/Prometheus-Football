@@ -10,9 +10,9 @@ import pytest
 from prometheus.display import mmss
 from prometheus.event_metrics import half_totals, pressing, score_timeline
 from prometheus.match_context import context_events, score_state
-from prometheus.metrica_adapter import AWAY_PATH, GOALKEEPERS, HOME_PATH, load_tracking
+from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_tracking
 from prometheus.phases import balls_won, play_state
-from prometheus.places import average_places, find_places, places_moved
+from prometheus.places import average_places, find_places, places_moved, player_places
 from prometheus.possession import team_in_possession
 from prometheus.schema import BALL, attack_direction, turn, validate, validate_events
 from prometheus.time_windows import (MIN_COVERAGE, PHASE_COVERAGE, WINDOWS, LiveWindow, frames_in, noise_floor,
@@ -47,12 +47,11 @@ def test_back_line_per_half(real_tables):
     assert away.to_numpy().ravel().tolist() == pytest.approx([34.63, 16.98, 40.80, 17.01], abs=0.006)
 
 
-@pytest.mark.parametrize("team, path", [("home", HOME_PATH), ("away", AWAY_PATH)])
-def test_goalkeeper_metrics_match_the_first_version_in_every_frame(real_tables, team, path):
+@pytest.mark.parametrize("team, goalkeeper, path", [("home", "Player11", HOME_PATH), ("away", "Player25", AWAY_PATH)])
+def test_goalkeeper_metrics_match_the_first_version_in_every_frame(real_tables, team, goalkeeper, path):
     # first_days/metrics.py measures the same things in another way (wide table, one half at a time).
     from metrics import get_outfield_players, goalkeeper_distance, last_defender_gap, own_goal_x
-    goalkeeper, wide = GOALKEEPERS[team], load_tracking(path)
-    halves = []
+    wide, halves = load_tracking(path), []
     for period in (1, 2):
         half = wide[wide["Period"] == period]
         goal_x = own_goal_x(wide, goalkeeper, period)
@@ -117,7 +116,7 @@ def test_after_every_goal_the_other_team_kicks_off(real_events):
 
 
 def test_all_shots_are_taken_in_the_opponents_half(real_match, real_events):
-    view = turn(real_events, attack_direction(real_match, GOALKEEPERS["home"]))
+    view = turn(real_events, attack_direction(real_match, "home"))
     shots = view[view["type"] == "shot"]
     assert (shots.loc[shots["team"] == "home", "start_x"] > 0).all()
     assert (shots.loc[shots["team"] == "away", "start_x"] < 0).all()
@@ -223,7 +222,7 @@ def test_the_events_also_have_the_team_winning_the_ball(real_match, real_possess
 def test_pressing_per_half(real_match, real_tables, real_possession, real_events):
     expected = {"home": ([150, 149], [12, 13]), "away": ([151, 219], [27, 22])}
     for team, (passes, actions) in expected.items():
-        view = turn(real_events, attack_direction(real_match, GOALKEEPERS[team]))
+        view = turn(real_events, attack_direction(real_match, team))
         result = pressing(view, real_tables[team], real_possession, team)
         assert (result["passes_allowed"].tolist(), result["defensive_actions"].tolist()) == (passes, actions)
 
@@ -236,7 +235,7 @@ def test_a_ball_on_the_ground_after_a_foul_belongs_to_nobody(real_possession):
 @pytest.mark.parametrize("seconds", [100, 520, 1700])
 def test_a_live_match_gives_the_same_labels_eight_seconds_later(real_match, real_state, seconds):
     so_far = real_match[(real_match["period"] == 1) & (real_match["timestamp"] <= seconds)]
-    live = play_state(so_far, GOALKEEPERS).iloc[:-200]
+    live = play_state(so_far).iloc[:-200]
     pd.testing.assert_series_equal(live, real_state.loc[live.index])
 
 
@@ -282,7 +281,7 @@ def test_cards_are_shown_while_the_game_is_stopped(real_context, real_state):
 def test_the_positions_know_about_the_goals_too(real_match, real_events, real_context):
     # After a goal the ball lies on the centre spot, everybody is in his own half, and the other team kicks off.
     kick_offs = real_events.loc[real_events["outcome"] == "kick_off", "frame"]
-    direction = attack_direction(real_match, GOALKEEPERS["home"])
+    direction = attack_direction(real_match, "home")
     for goal in real_context[real_context["kind"] == "goal"].itertuples():
         rows = real_match[real_match["frame"] == kick_offs[kick_offs > goal.frame].min()]
         ball, players = rows[rows["team"] == BALL].iloc[0], rows[rows["team"] != BALL]
@@ -304,7 +303,7 @@ def test_how_long_the_home_team_is_ahead(real_events, real_tables):
 def test_a_live_match_gives_the_same_list(real_match, real_events, real_context, now):
     # A change of players is sure one frame later, the end of a long stoppage eight seconds later.
     so_far = real_match[real_match["frame"] <= now]
-    live = context_events(so_far, real_events[real_events["frame"] <= now], play_state(so_far, GOALKEEPERS))
+    live = context_events(so_far, real_events[real_events["frame"] <= now], play_state(so_far))
     sure = real_context["frame"] < np.where(real_context["kind"] == "long_stoppage", now - 200, now)
     assert live["what"].tolist() == real_context.loc[sure, "what"].tolist()
     assert live["frame"].tolist() == real_context.loc[sure, "frame"].tolist()
@@ -354,6 +353,26 @@ def test_the_away_team_changes_places_although_nobody_comes_on(real_looks, real_
     assert (np.hypot(*(he - he.mean()).to_numpy().T) < 5).mean() == pytest.approx(0.18, abs=0.005)
 
 
+def test_home_substitutes_play_somewhere_else_and_away_substitutes_take_the_old_place(real_looks, real_context):
+    changes, found = real_context[real_context["kind"] == "substitution"], {}
+    for change in changes.itertuples():
+        # Ten minutes to each side, or until the same team changes again (more than a minute apart).
+        others = changes.loc[changes["team"] == change.team, "frame"]
+        begin = max([change.frame - 15_000, *others[others < change.frame - 1500]])
+        end = min([change.frame + 15_000, *others[others > change.frame + 1500]])
+        rows = real_looks[change.team, "without"]
+        near = rows[(rows["period"] == change.period) & rows["frame"].between(begin + 1, end - 1)]
+        side = np.where(near["frame"] < change.frame, "before", "after")
+        stands = find_places(near, side).assign(side=side)
+        own, average = player_places(stands, ["side"]), average_places(stands, ["side"])
+        old, new = own["before", change.replaced_id], own["after", change.player_id]
+        way = average.loc[("after", new), ["ahead", "left"]] - average.loc[("before", old), ["ahead", "left"]]
+        found[change.player_id] = round(np.hypot(*way)), average.loc[("after", old), "player_id"]
+    # How far the substitute plays from the old place (m), and who stands there now.
+    assert found == {"Player12": (24, "Player7"), "Player13": (22, "Player12"), "Player14": (30, "Player9"),
+                     "Player26": (2, "Player26"), "Player27": (5, "Player27"), "Player28": (4, "Player28")}
+
+
 def test_the_position_of_a_player_next_to_the_pitch_is_filled_in(real_match, real_state):
     # After both long stoppages the game goes on while a home player stands outside of the touchline. Nobody measured
     # him there: he slides along a straight line at constant speed. For a while the team has nine outfield players.
@@ -368,7 +387,7 @@ def test_the_position_of_a_player_next_to_the_pitch_is_filled_in(real_match, rea
 def test_where_the_ball_is_while_a_team_has_it(real_match, real_phases):
     middle = {}
     for team, split in real_phases.items():
-        view = turn(real_match[real_match["team"] == BALL], attack_direction(real_match, GOALKEEPERS[team]))
+        view = turn(real_match[real_match["team"] == BALL], attack_direction(real_match, team))
         shares = zone_shares(view.set_index("frame").loc[split["with"]["ball_depth"].dropna().index])
         assert shares.to_numpy().sum() == pytest.approx(100)
         middle[team] = shares["middle third"].round().tolist()

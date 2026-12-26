@@ -23,22 +23,17 @@ than the players of one team:
 """
 from prometheus.goalkeeper import goalkeeper_series
 from prometheus.possession import nearest_distance
-from prometheus.schema import BALL, normalize_direction
+from prometheus.schema import BALL, OPPONENT, TEAMS, normalize_direction
 from prometheus.shape import OWN_GOAL_X, shape_series
 
-OPPONENT = {"home": "away", "away": "home"}
 
-
-def match_metrics(match, goalkeepers):
-    """Return {"home": table, "away": table} with every metric in every frame.
-
-    goalkeepers: {"home": player_id, "away": player_id}
-    """
+def match_metrics(match):
+    """Return {"home": table, "away": table} with every metric in every frame."""
     tables = {}
-    for team, goalkeeper in goalkeepers.items():
-        view = normalize_direction(match, goalkeeper)  # this team attacks to the right
-        shape = shape_series(view, team, goalkeeper)
-        keeper = goalkeeper_series(view, team, goalkeeper)
+    for team in TEAMS:
+        view = normalize_direction(match, team)  # this team attacks to the right
+        shape = shape_series(view, team)
+        keeper = goalkeeper_series(view, team)
         # Same frames in both tables, so join() puts them side by side (matched by frame).
         tables[team] = shape.join(keeper.drop(columns=["period", "timestamp"]))
         ball = view[(view["team"] == BALL) & view["is_visible"]].set_index("frame")

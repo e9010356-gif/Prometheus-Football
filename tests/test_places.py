@@ -8,7 +8,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from prometheus.places import average_places, find_places, give_places, looks, places_moved
+from prometheus.places import (average_places, changed_places, find_places, give_places, looks, places_moved,
+                               player_places)
 from prometheus.schema import COLUMNS
 
 FPS = 5
@@ -28,12 +29,12 @@ def a_team(*parts, centre=lambda frame: (0.0, 0.0), players=NAMES):
         for _ in range(seconds * FPS):
             frame += 1
             x0, y0 = centre(frame)
-            rows += [(1, frame, frame / FPS, "home", name, x0 + x, y0 + y, 1.0, True)
+            rows += [(1, frame, frame / FPS, "home", name, False, x0 + x, y0 + y, 1.0, True)
                      for name, (x, y) in zip(names, spots)]
-            rows.append((1, frame, frame / FPS, "home", "keeper", x0 - 40.0, 0.0, 1.0, True))
-            rows.append((1, frame, frame / FPS, "away", "a1", 30.0, 0.0, 1.0, True))
+            rows.append((1, frame, frame / FPS, "home", "keeper", True, x0 - 40.0, 0.0, 1.0, True))
+            rows.append((1, frame, frame / FPS, "away", "a1", False, 30.0, 0.0, 1.0, True))
     match = pd.DataFrame(rows, columns=COLUMNS)
-    outfield = match[(match["team"] == "home") & (match["player_id"] != "keeper")]
+    outfield = match[(match["team"] == "home") & ~match["is_goalkeeper"]]
     table = outfield.groupby("frame").agg(period=("period", "first"), timestamp=("timestamp", "first"),
                                           n_players=("x", "size")).astype({"n_players": float})
     return match, table
@@ -41,7 +42,7 @@ def a_team(*parts, centre=lambda frame: (0.0, 0.0), players=NAMES):
 
 def the_looks(*parts, **options):
     match, table = a_team(*parts, **options)
-    return looks(match, table, "home", "keeper")
+    return looks(match, table, "home")
 
 
 def swapped(*pairs):
@@ -71,17 +72,17 @@ def test_one_look_per_second_measured_from_the_centre_of_the_team():
 def test_empty_frames_of_the_table_do_not_count():
     match, table = a_team((10, SPOTS, NAMES))
     table.loc[(table.index <= 7) | (table.index > 27), "n_players"] = np.nan  # another phase, or the game is stopped
-    assert looks(match, table, "home", "keeper")["frame"].unique().tolist() == [8, 13, 18, 23]
+    assert looks(match, table, "home")["frame"].unique().tolist() == [8, 13, 18, 23]
 
 
 def test_only_frames_with_the_usual_number_of_players():
     match, table = a_team((3, SPOTS, NAMES), (1, SPOTS[:9], NAMES[:9]), (1, SPOTS, NAMES))
-    rows = looks(match, table, "home", "keeper")
+    rows = looks(match, table, "home")
     assert rows.groupby("frame").size().tolist() == [10] * 4
     assert not rows["frame"].between(16, 20).any()
     # After a red card nine is the usual number, and the team has nine places.
     match, table = a_team((1, SPOTS, NAMES), (3, SPOTS[:9], NAMES[:9]))
-    rows = looks(match, table, "home", "keeper")
+    rows = looks(match, table, "home")
     assert rows.groupby("frame").size().tolist() == [9] * 3
     assert find_places(rows)["place"].nunique() == 9
 
@@ -90,13 +91,13 @@ def test_nobody_sees_a_player():
     match, table = a_team((3, SPOTS, NAMES))
     match.loc[(match["player_id"] == "h1") & (match["frame"] <= 5), "is_visible"] = False
     table.loc[table.index <= 5, "n_players"] = 9
-    assert looks(match, table, "home", "keeper")["frame"].unique().tolist() == [6, 11]
+    assert looks(match, table, "home")["frame"].unique().tolist() == [6, 11]
 
 
 def test_the_order_of_the_rows_does_not_matter():
     match, table = a_team((40, SPOTS, NAMES), (40, SPOTS, swapped(("h1", "h8"))))
-    rows = looks(match, table, "home", "keeper")
-    mixed = looks(match.sample(frac=1, random_state=1), table, "home", "keeper")
+    rows = looks(match, table, "home")
+    mixed = looks(match.sample(frac=1, random_state=1), table, "home")
     key = ["frame", "player_id"]
     pd.testing.assert_frame_equal(find_places(mixed).sort_values(key, ignore_index=True),
                                   find_places(rows).sort_values(key, ignore_index=True))
@@ -146,7 +147,7 @@ def test_places_are_found_although_nobody_stands_still():
     match, table = a_team((400, SPOTS, NAMES), (400, SPOTS, after))
     roam = match["player_id"].isin(NAMES)
     match.loc[roam, ["x", "y"]] += rng.normal(0, 3, (roam.sum(), 2))
-    stands = find_places(looks(match, table, "home", "keeper"))
+    stands = find_places(looks(match, table, "home"))
     average = average_places(stands)
     away = np.hypot(*(spots_of(average)[:, None] - SPOTS).transpose(2, 0, 1)).min(axis=1)
     assert away.max() < 0.6
@@ -178,7 +179,7 @@ def test_a_change_is_not_hidden_when_the_players_roam():
     match, table = a_team((600, first, NAMES), (600, second, NAMES))
     roam = match["player_id"].isin(NAMES)
     match.loc[roam, ["x", "y"]] += np.random.default_rng(5).normal(0, 4.5, (roam.sum(), 2))
-    rows = looks(match, table, "home", "keeper")
+    rows = looks(match, table, "home")
     part = np.where(rows["frame"] <= 600 * FPS, 1, 2)
     truth = np.hypot(*(second - first).T).mean()                       # 3.6 m
     own = places_moved(average_places(find_places(rows, part).assign(part=part), ["part"]), 1, 2).mean()
@@ -201,6 +202,44 @@ def test_the_same_place_keeps_its_number_in_every_part():
     assert average.loc[2, "player_id"].tolist() == after
 
 
+def before_and_after(names, after=SPOTS):
+    """The usual team for 60 s and then these names on the places for 60 s, with a column that tells which."""
+    rows = the_looks((60, SPOTS, NAMES), (60, after, names))
+    part = np.where(rows["frame"] <= 60 * FPS, "before", "after")
+    return find_places(rows, part).assign(part=part)
+
+
+def test_who_stands_on_another_place():
+    stands = before_and_after(swapped(("h3", "h7"), ("h1", "h9")))
+    moved = changed_places(stands, "part", "before", "after")
+    assert moved.to_dict("index") == {"h1": {"was": 1, "now": 9}, "h3": {"was": 3, "now": 7},
+                                      "h7": {"was": 7, "now": 3}, "h9": {"was": 9, "now": 1}}
+    own = player_places(stands, ["part"])
+    assert own["before"].to_dict() == {name: place for place, name in enumerate(NAMES, start=1)}
+    assert own["after"][["h1", "h2", "h3"]].tolist() == [9, 2, 7]
+
+
+def test_the_place_of_a_player_is_where_he_stands_most():
+    stands = find_places(the_looks((40, SPOTS, NAMES), (30, SPOTS, swapped(("h2", "h5"))),
+                                   (20, SPOTS, swapped(("h2", "h6")))))
+    assert player_places(stands)[["h2", "h5", "h6"]].tolist() == [2, 5, 6]
+    # 40 s on his own place, 30 s and 20 s on two others: together they are more, but no other one alone is.
+
+
+def test_forwards_who_swap_sides_are_no_news():
+    assert len(changed_places(before_and_after(swapped(("h9", "h10"))), "part", "before", "after")) == 0
+    # A forward who goes back into midfield is, and so is the player who comes up for him.
+    moved = changed_places(before_and_after(swapped(("h8", "h10"))), "part", "before", "after")
+    assert moved["now"].to_dict() == {"h8": 10, "h10": 8}
+
+
+def test_a_substitution_moves_only_the_teammates():
+    # h11 comes on for h4 on the place of h7, and h7 moves over: he is the only one who was there before and after.
+    names = [{"h4": "h7", "h7": "h11"}.get(name, name) for name in NAMES]
+    moved = changed_places(before_and_after(names), "part", "before", "after")
+    assert moved.to_dict("index") == {"h7": {"was": 7, "now": 4}}
+
+
 # ---------------------------------------------------------------- no forced answers
 
 def test_a_few_seconds_are_no_answer():
@@ -213,7 +252,7 @@ def test_a_few_seconds_are_no_answer():
 
 def test_a_team_that_never_had_the_ball():
     match, table = a_team((10, SPOTS, NAMES))
-    rows = looks(match, table.assign(n_players=np.nan), "home", "keeper")
+    rows = looks(match, table.assign(n_players=np.nan), "home")
     stands = find_places(rows)
     assert len(rows) == 0 and "place" in stands
     assert len(average_places(stands)) == 0
@@ -223,8 +262,8 @@ def test_a_team_that_never_had_the_ball():
 
 def test_a_live_match_sees_the_same_players_at_the_same_places():
     match, table = a_team((50, SPOTS, NAMES), (20, SPOTS, swapped(("h3", "h10"))))
-    rows = looks(match, table, "home", "keeper")
-    so_far = looks(match[match["frame"] <= 203], table.loc[:203], "home", "keeper")
+    rows = looks(match, table, "home")
+    so_far = looks(match[match["frame"] <= 203], table.loc[:203], "home")
     pd.testing.assert_frame_equal(so_far, rows[rows["frame"] <= 203])
     # Once the places are known, every new second only needs one more look.
     known = average_places(find_places(so_far))

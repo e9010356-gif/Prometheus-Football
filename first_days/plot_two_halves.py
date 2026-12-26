@@ -1,9 +1,8 @@
 import matplotlib.pyplot as plt
 import pandas as pd
-from prometheus.display import AWAY_COLOR, HOME_COLOR
-from prometheus.metrica_adapter import AWAY_GK, AWAY_PATH, HOME_GK, HOME_PATH, filter_time, load_tracking
-from metrics import get_outfield_players
-from prometheus.pitch import draw_pitch
+from prometheus.drawing import AWAY_COLOR, HOME_COLOR, draw_pitch
+from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, filter_time, load_tracking
+from metrics import AWAY_GK, HOME_GK, get_outfield_players
 
 
 def draw_team(ax, row, players, goalkeeper, color):

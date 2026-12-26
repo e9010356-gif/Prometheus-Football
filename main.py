@@ -14,16 +14,16 @@ import time
 
 import pandas as pd
 
-from prometheus.display import mmss
+from prometheus.display import mmss, number
 from prometheus.event_metrics import half_totals, pressing
 from prometheus.event_windows import around, average, change
 from prometheus.match_context import context_events, score_state
-from prometheus.metrica_adapter import AWAY_PATH, GOALKEEPERS, HOME_PATH, load_match
+from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_match
 from prometheus.metrica_events import EVENTS_PATH, load_events
 from prometheus.phases import balls_won, phase_tables, play_state, turnovers
 from prometheus.places import average_places, find_places, looks, places_moved
 from prometheus.possession import team_in_possession
-from prometheus.schema import BALL, attack_direction, turn, validate, validate_events
+from prometheus.schema import BALL, TEAMS, attack_direction, turn, validate, validate_events
 from prometheus.shape import OWN_GOAL_X
 from prometheus.team_metrics import match_metrics
 from prometheus.time_windows import PHASE_COVERAGE, frames_in, window_means
@@ -56,11 +56,14 @@ EVENT_SUMMARY = {
 
 
 def describe(match):
-    """Print how long each half is and how often the ball is visible."""
+    """Print how long each half is, how often the ball is visible, and who the goalkeepers are."""
     for period, rows in match.groupby("period"):
         ball = rows[rows["team"] == BALL]  # one ball row per frame
         print(f"  period {period}: {mmss(rows['timestamp'].max())}, {len(ball):,} frames, "
               f"ball visible in {ball['is_visible'].mean():.0%} of them")
+    keepers = match[match["is_goalkeeper"]]
+    names = {team: keepers.loc[keepers["team"] == team, "player_id"].unique() for team in TEAMS}
+    print("  goalkeepers: " + ", ".join(f"{team} {' and '.join(map(number, names[team]))}" for team in TEAMS))
 
 
 def describe_play(state, owner, table):
@@ -141,11 +144,11 @@ def main():
     print(f"Common event format OK: {len(events):,} events")
 
     print("\nMeasuring both teams in every frame...", flush=True)
-    tables = match_metrics(match, GOALKEEPERS)
+    tables = match_metrics(match)
     owner = team_in_possession(match)
-    state = play_state(match, GOALKEEPERS)
+    state = play_state(match)
     phases = phase_tables(tables, owner, state)
-    direction = {team: attack_direction(match, goalkeeper) for team, goalkeeper in GOALKEEPERS.items()}
+    direction = {team: attack_direction(match, team) for team in TEAMS}
 
     print("How much of the match is played, from the positions alone:")
     describe_play(state, owner, tables["home"])
@@ -168,7 +171,7 @@ def main():
     for team in phases:
         view, moved = turn(match, direction[team]), {}
         for phase, table in phases[team].items():
-            rows = looks(view, table, team, GOALKEEPERS[team])
+            rows = looks(view, table, team)
             average = average_places(find_places(rows, rows["period"]), ["period"])
             moved[phase] = places_moved(average, 1, 2).mean()
             if phase == "without":

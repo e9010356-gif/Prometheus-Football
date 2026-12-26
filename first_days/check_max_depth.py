@@ -7,7 +7,7 @@ from matplotlib.patches import Rectangle
 
 from prometheus.metrica_adapter import load_tracking, filter_time
 from metrics import DATA_PATH, get_outfield_players, team_shape
-from prometheus.pitch import draw_pitch
+from prometheus.drawing import draw_pitch
 
 GOALKEEPER = "Player11"
 FPS = 25

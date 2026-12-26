@@ -1,18 +1,15 @@
 """Metrica Sports files -> the common data format (schema.py), in meters."""
 import pandas as pd
 
+from prometheus.goalkeeper import find_goalkeepers
+from prometheus.pitch import PITCH_LENGTH, PITCH_WIDTH
 from prometheus.schema import BALL, COLUMNS
 
-PITCH_LENGTH = 105.0  # meters (x axis)
-PITCH_WIDTH = 68.0    # meters (y axis)
-FPS = 25              # Metrica tracking data: 25 frames per second
+FPS = 25  # Metrica tracking data: 25 frames per second
 
 # Metrica Sample_Game_1
 HOME_PATH = "data/raw/Sample_Game_1_RawTrackingData_Home_Team.csv"
 AWAY_PATH = "data/raw/Sample_Game_1_RawTrackingData_Away_Team.csv"
-HOME_GK = "Player11"
-AWAY_GK = "Player25"
-GOALKEEPERS = {"home": HOME_GK, "away": AWAY_GK}
 
 
 def meters_x(values):
@@ -96,6 +93,7 @@ def to_common_schema(home, away):
       Both files carry the same ball columns, so the ball comes from 'home'.
     - Metrica positions are measured, not estimated: confidence 1.0
       (0.0 for a missing ball).
+    - Metrica does not tell who the goalkeepers are: they are found by where they stand.
     """
     parts = []
     for team, df in (("home", home), ("away", away)):
@@ -115,6 +113,7 @@ def to_common_schema(home, away):
 
     long["is_visible"] = long["x"].notna() & long["y"].notna()
     long["confidence"] = long["is_visible"].astype(float)
+    long["is_goalkeeper"] = find_goalkeepers(long)
 
     # Time order, like a live stream: all objects of frame 1, then frame 2, ...
     # 'stable' keeps the order inside a frame: home players, away players, ball.

@@ -8,7 +8,7 @@
 """
 import pandas as pd
 
-from prometheus.team_metrics import OPPONENT
+from prometheus.schema import OPPONENT
 from prometheus.time_windows import frames_in
 
 ON_TARGET = ("goal", "saved")

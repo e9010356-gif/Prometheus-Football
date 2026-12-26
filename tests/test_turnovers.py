@@ -7,9 +7,9 @@ import pandas as pd
 import pytest
 
 from prometheus.event_windows import around, average, change
-from prometheus.metrica_adapter import GOALKEEPERS
 from prometheus.phases import play_state, turnovers
 from prometheus.possession import team_in_possession
+from prometheus.schema import TEAMS
 
 
 @pytest.fixture(scope="session")
@@ -36,7 +36,7 @@ def test_the_events_also_have_the_new_team_on_the_ball(real_turnovers, real_even
 
 def test_a_team_closes_in_five_seconds_and_opens_in_ten(real_tables, real_turnovers):
     found = {}
-    for team in GOALKEEPERS:
+    for team in TEAMS:
         for side in ("lost_by", "won_by"):
             balls = real_turnovers[real_turnovers[side] == team]
             follows = average(change(around(real_tables[team], balls, ["width"], 0, 10, balls["lasts"])))["width"]
@@ -59,7 +59,7 @@ def test_event_windows_are_plain_pieces_of_the_table(real_tables, real_turnovers
 @pytest.mark.parametrize("seconds", [300, 830, 1700])
 def test_a_live_match_finds_the_same_turnovers(real_match, real_turnovers, seconds):
     so_far = real_match[(real_match["period"] == 1) & (real_match["timestamp"] <= seconds)]
-    live = turnovers(so_far, team_in_possession(so_far), play_state(so_far, GOALKEEPERS))
+    live = turnovers(so_far, team_in_possession(so_far), play_state(so_far))
     whole = real_turnovers[real_turnovers["period"] == 1]
     over = whole["timestamp"] + whole["lasts"] <= seconds - 8  # the labels need 8 s to be sure
     assert over.sum() > 5

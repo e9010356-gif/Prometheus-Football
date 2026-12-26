@@ -3,7 +3,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from prometheus.metrica_adapter import GOALKEEPERS
 from prometheus.schema import (BALL, EVENT_COLUMNS, attack_direction, normalize_direction, turn, validate,
                                validate_events)
 
@@ -36,31 +35,50 @@ def test_confidence_must_be_between_0_and_1(tiny_match):
 
 
 def test_attack_direction_changes_at_half_time(tiny_match):
-    assert attack_direction(tiny_match, GOALKEEPERS["home"]) == {1: 1, 2: -1}
-    assert attack_direction(tiny_match, GOALKEEPERS["away"]) == {1: -1, 2: 1}
+    assert attack_direction(tiny_match, "home") == {1: 1, 2: -1}
+    assert attack_direction(tiny_match, "away") == {1: -1, 2: 1}
 
 
 def test_after_normalizing_both_halves_show_the_same_picture(tiny_match):
-    view = normalize_direction(tiny_match, GOALKEEPERS["home"])
+    view = normalize_direction(tiny_match, "home")
     first = view[view["period"] == 1].set_index("player_id")[["x", "y"]]
     second = view[view["period"] == 2].set_index("player_id")[["x", "y"]]
     # A mirror of x alone would swap the left and the right flank: y would not match.
     assert np.allclose(first, second)
-    assert attack_direction(view, GOALKEEPERS["home"]) == {1: 1, 2: 1}
+    assert attack_direction(view, "home") == {1: 1, 2: 1}
 
 
 def test_a_missing_ball_stays_missing(tiny_match):
     ball = tiny_match["team"] == BALL
     tiny_match.loc[ball, ["x", "y"]] = np.nan
     tiny_match.loc[ball, "is_visible"] = False
-    view = normalize_direction(tiny_match, GOALKEEPERS["home"])
+    view = normalize_direction(tiny_match, "home")
     assert view.loc[ball, ["x", "y"]].isna().all().all()
 
 
 def test_no_direction_without_the_goalkeeper(tiny_match):
-    second_half_keeper = (tiny_match["period"] == 2) & (tiny_match["player_id"] == GOALKEEPERS["home"])
-    with pytest.raises(ValueError, match="no visible position"):
-        normalize_direction(tiny_match[~second_half_keeper], GOALKEEPERS["home"])
+    second_half_keeper = (tiny_match["period"] == 2) & (tiny_match["player_id"] == "home_keeper")
+    with pytest.raises(ValueError, match=r"no visible home goalkeeper in period\(s\) \[2\]"):
+        normalize_direction(tiny_match[~second_half_keeper], "home")
+    assert attack_direction(tiny_match[~second_half_keeper], "home") == {1: 1}  # the other half is still known
+
+
+def test_a_guessed_place_of_the_goalkeeper_does_not_turn_the_team(tiny_match):
+    later = tiny_match[tiny_match["period"] == 1].assign(frame=3, timestamp=0.08)  # one more moment, he is not seen
+    later.loc[later["player_id"] == "home_keeper", ["x", "confidence", "is_visible"]] = [52.0, 0.1, False]
+    match = pd.concat([tiny_match, later], ignore_index=True)
+    assert validate(match)
+    assert attack_direction(match, "home") == {1: 1, 2: -1}
+
+
+def test_every_row_says_whether_it_is_a_goalkeeper(tiny_match):
+    unknown = tiny_match.astype({"is_goalkeeper": object})
+    unknown.loc[4, "is_goalkeeper"] = None
+    with pytest.raises(ValueError, match="True or False"):
+        validate(unknown)
+    tiny_match.loc[tiny_match["team"] == BALL, "is_goalkeeper"] = True
+    with pytest.raises(ValueError, match="ball is no goalkeeper"):
+        validate(tiny_match)
 
 
 @pytest.fixture
@@ -74,7 +92,7 @@ def two_events():
 
 def test_events_turn_with_the_positions(two_events, tiny_match):
     assert validate_events(two_events)
-    view = turn(two_events, attack_direction(tiny_match, GOALKEEPERS["home"]))
+    view = turn(two_events, attack_direction(tiny_match, "home"))
     places = view[["start_x", "start_y", "end_x", "end_y"]].to_numpy()
     assert places.tolist() == [[10, 5, 30, -5], [10, 5, 30, -5]]
     assert two_events["start_x"].tolist() == [10, -10]  # the original table is not touched

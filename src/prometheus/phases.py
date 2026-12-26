@@ -29,9 +29,9 @@ takes to be sure that the ball lies still.
 import numpy as np
 import pandas as pd
 
+from prometheus.pitch import HALF_LENGTH, PENALTY_AREA_DEPTH, PENALTY_AREA_HALF_WIDTH
 from prometheus.possession import MAX_GAP
-from prometheus.schema import BALL
-from prometheus.team_metrics import OPPONENT
+from prometheus.schema import BALL, OPPONENT
 from prometheus.time_windows import frames_in
 
 # The exact values matter little: with 3.5 to 5 m/s, 4 to 6 m and 7 to 10 s, about 99% of the
@@ -44,8 +44,8 @@ LIES_SEEN = 0.8  # the ball must be in view for this share of that time
 
 # In or next to a penalty area: 1.5 m wider than the area itself on all sides, because at a
 # penalty the players have to wait outside.
-CROWD_X = 34.5   # meters from the halfway line (the area begins at 36.0)
-CROWD_Y = 21.66  # meters from the middle of the pitch (it ends at 20.16)
+CROWD_X = HALF_LENGTH - PENALTY_AREA_DEPTH - 1.5  # 34.5 m from the halfway line
+CROWD_Y = PENALTY_AREA_HALF_WIDTH + 1.5           # 21.66 m from the middle of the pitch
 CROWDED = 1 / 2  # share of all outfield players: a set piece begins above this ...
 EMPTY = 1 / 4    # ... and is over at this
 
@@ -87,24 +87,21 @@ def starts(on, period):
     return on & (~on.shift(fill_value=False) | (period != period.shift()))
 
 
-def crowd_at_goal(match, goalkeepers):
+def crowd_at_goal(match):
     """Share of the visible outfield players in or next to a penalty area (the fuller one), in every frame."""
-    outfield = match[match["is_visible"] & (match["team"] != BALL) & ~match["player_id"].isin(goalkeepers.values())]
+    outfield = match[match["is_visible"] & (match["team"] != BALL) & ~match["is_goalkeeper"]]
     here = outfield["y"].abs() < CROWD_Y
     left = (here & (outfield["x"] < -CROWD_X)).groupby(outfield["frame"]).mean()  # mean of True/False = share
     right = (here & (outfield["x"] > CROWD_X)).groupby(outfield["frame"]).mean()
     return np.maximum(left, right)
 
 
-def play_state(match, goalkeepers):
-    """Return "open play", "set piece" or "stopped" for every frame.
-
-    goalkeepers: {"home": player_id, "away": player_id}
-    """
+def play_state(match):
+    """Return "open play", "set piece" or "stopped" for every frame."""
     ball = match[match["team"] == BALL].set_index("frame")  # one row per frame
     on = play_is_on(ball)
     goes_on = starts(on, ball["period"])
-    crowd = crowd_at_goal(match, goalkeepers).reindex(ball.index).fillna(0)
+    crowd = crowd_at_goal(match).reindex(ball.index).fillna(0)
 
     # Marks again: a set piece can only begin when the game goes on, and it is over when the area empties.
     mark = pd.Series(np.nan, index=ball.index)

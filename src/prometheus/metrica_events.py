@@ -17,9 +17,11 @@ had it and played it himself. The rest gets its own type:
   clearance  kicked away from danger, meant for nobody
   lost       gone without a kick: tackled, or the referee stopped play
 """
+import os
+
 import pandas as pd
 
-from prometheus.metrica_adapter import FPS, meters_x, meters_y
+from prometheus.metrica_adapter import AWAY_PATH, FPS, HOME_PATH, load_match, meters_x, meters_y
 from prometheus.schema import EVENT_COLUMNS
 
 EVENTS_PATH = "data/raw/Sample_Game_1_RawEventsData.csv"
@@ -104,3 +106,15 @@ def load_events(path, match):
         "end_x": meters_x(raw["End X"]),
         "end_y": meters_y(raw["End Y"]),
     }, columns=EVENT_COLUMNS)
+
+
+def second_sample():
+    """The other match of the sample data and its events, or None when its three files are not in data/raw.
+
+    What is found in one match has to hold in another one, so most scripts in checks/ look at both.
+    """
+    paths = [path.replace("Game_1", "Game_2") for path in (HOME_PATH, AWAY_PATH, EVENTS_PATH)]
+    if not all(os.path.exists(path) for path in paths):
+        return None
+    match = load_match(*paths[:2])
+    return match, load_events(paths[2], match)

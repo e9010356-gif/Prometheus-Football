@@ -1,7 +1,10 @@
 import pandas as pd
-from prometheus.metrica_adapter import load_tracking, filter_time, PITCH_LENGTH
+from prometheus.metrica_adapter import load_tracking, filter_time
+from prometheus.pitch import PITCH_LENGTH
 
-GOALKEEPER = "Player11"
+# This first version has to be told who the goalkeepers are.
+GOALKEEPER = HOME_GK = "Player11"
+AWAY_GK = "Player25"
 DATA_PATH = "data/raw/Sample_Game_1_RawTrackingData_Home_Team.csv"
 
 def get_outfield_players(df, goalkeeper):

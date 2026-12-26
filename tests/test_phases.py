@@ -12,7 +12,6 @@ from prometheus.phases import balls_won, phase_tables, play_state, spells, turno
 from prometheus.schema import BALL, COLUMNS, validate
 from prometheus.time_windows import PHASE_COVERAGE, window_means
 
-KEEPERS = {"home": "home_gk", "away": "away_gk"}
 OUTFIELD = [(team, f"{team}_{i}") for team in ("home", "away") for i in range(10)]
 HIDDEN = (np.nan, np.nan)  # the ball is not in view
 
@@ -41,10 +40,11 @@ def scene(ball, crowd=0, crowd_x=44.0, period=1, first_frame=1):
         now = (period, first_frame + i, (i + 1) / 25)
         for k, (team, player) in enumerate(OUTFIELD):
             place = (crowd_x, k - 10.0) if k < n else (0.0, 3.0 * k - 30.0)  # in the area, or on the halfway line
-            rows.append((*now, team, player, *place, 1.0, True))
-        rows += [(*now, "home", "home_gk", -50.0, 0.0, 1.0, True), (*now, "away", "away_gk", 50.0, 0.0, 1.0, True)]
+            rows.append((*now, team, player, False, *place, 1.0, True))
+        rows += [(*now, "home", "home_gk", True, -50.0, 0.0, 1.0, True),
+                 (*now, "away", "away_gk", True, 50.0, 0.0, 1.0, True)]
         seen = not np.isnan(x)
-        rows.append((*now, BALL, BALL, x, y, float(seen), seen))
+        rows.append((*now, BALL, BALL, False, x, y, float(seen), seen))
     return pd.DataFrame(rows, columns=COLUMNS)
 
 
@@ -58,45 +58,45 @@ def labels(state, start, end):
 def test_a_half_begins_when_the_ball_is_kicked():
     match = scene(lies((-10, 0), 3) + passing(2))
     assert validate(match)
-    state = play_state(match, KEEPERS)
+    state = play_state(match)
     assert labels(state, 0, 2.6) == {"stopped"}
     assert labels(state, 3, 11) == {"open play"}
 
 
 def test_out_of_view_means_stopped_from_the_first_frame():
-    state = play_state(scene(passing(2) + [HIDDEN] * 50 + passing(1)), KEEPERS)
+    state = play_state(scene(passing(2) + [HIDDEN] * 50 + passing(1)))
     assert (state == "stopped").tolist() == [False] * 200 + [True] * 50 + [False] * 100
 
 
 def test_a_short_gap_does_not_stop_the_game():
-    state = play_state(scene(passing(1) + [HIDDEN] * 24 + passing(1)), KEEPERS)  # not seen for 1 second
+    state = play_state(scene(passing(1) + [HIDDEN] * 24 + passing(1)))  # not seen for 1 second
     assert set(state) == {"open play"}
 
 
 def test_the_goalkeeper_may_walk_to_his_goal_kick():
     walk = moves((-50, -10), (-50, 2), 2)  # 6 seconds at 2 m/s
-    state = play_state(scene(passing(1) + [HIDDEN] * 50 + walk + passing(1)), KEEPERS)
+    state = play_state(scene(passing(1) + [HIDDEN] * 50 + walk + passing(1)))
     assert labels(state, 4, 11.6) == {"stopped"}   # also while the ball is in view again
     assert labels(state, 12, 16) == {"open play"}
 
 
 def test_a_ball_that_lies_still_stops_the_game_after_the_fact():
     rest = passing(1) + lies((-10, 0), 20) + passing(1)
-    state = play_state(scene(rest), KEEPERS)
+    state = play_state(scene(rest))
     assert labels(state, 0, 3.4) == {"open play"}
     assert labels(state, 4, 23.6) == {"stopped"}  # from the start, not only after 8 seconds
     assert labels(state, 24.6, 28) == {"open play"}
 
 
 def test_six_seconds_on_the_ball_are_still_play():
-    assert set(play_state(scene(passing(1) + lies((-10, 0), 6) + passing(1)), KEEPERS)) == {"open play"}
+    assert set(play_state(scene(passing(1) + lies((-10, 0), 6) + passing(1)))) == {"open play"}
 
 
 def test_small_steps_with_the_ball_are_no_play_but_a_slow_run_is():
     around = (moves((-10, 0), (-10, 4), 2) + moves((-10, 4), (-10, 0), 2)) * 4        # 16 s inside 4 m
     along = moves((-10, 0), (-10, 16), 1)                                             # 16 s, 16 m
-    assert labels(play_state(scene(passing(1) + around + passing(1)), KEEPERS), 5, 19) == {"stopped"}
-    assert labels(play_state(scene(passing(1) + along + passing(1)), KEEPERS), 5, 19) == {"open play"}
+    assert labels(play_state(scene(passing(1) + around + passing(1))), 5, 19) == {"stopped"}
+    assert labels(play_state(scene(passing(1) + along + passing(1))), 5, 19) == {"open play"}
 
 
 def test_a_guessed_ball_position_does_not_start_the_game_again():
@@ -106,7 +106,7 @@ def test_a_guessed_ball_position_does_not_start_the_game_again():
         gap = (match["team"] == BALL) & match["timestamp"].between(start, start + 0.6)
         match.loc[gap, ["x", "confidence", "is_visible"]] = [15.0, 0.2, False]  # a tracker may guess where it is
     assert validate(match)
-    state = play_state(match, KEEPERS)
+    state = play_state(match)
     assert labels(state, 4, 17.6) == {"stopped"}
     assert labels(state, 22, 29.6) == {"stopped"}
     assert labels(state, 30, 34) == {"open play"}
@@ -115,7 +115,7 @@ def test_a_guessed_ball_position_does_not_start_the_game_again():
 def test_the_second_half_begins_from_zero():
     first = scene(passing(1))
     second = scene(lies((-10, 0), 2) + passing(1), period=2, first_frame=101)
-    state = play_state(pd.concat([first, second], ignore_index=True), KEEPERS)
+    state = play_state(pd.concat([first, second], ignore_index=True))
     assert set(state.iloc[:100]) == {"open play"}
     assert set(state.iloc[100:140]) == {"stopped"}
     assert set(state.iloc[150:]) == {"open play"}
@@ -126,7 +126,7 @@ def test_the_second_half_begins_from_zero():
 def corner(crowd, **how):
     """Play, 2 seconds out of view, then a corner from the right; the crowd is there until the end of the scene."""
     kick = moves((52, 33), (44, 0), 15)
-    return play_state(scene(passing(1) + [HIDDEN] * 50 + kick + passing(2), crowd=crowd, **how), KEEPERS)
+    return play_state(scene(passing(1) + [HIDDEN] * 50 + kick + passing(2), crowd=crowd, **how))
 
 
 def test_a_corner_is_a_set_piece_until_the_area_is_empty_again():
@@ -151,13 +151,13 @@ def test_both_penalty_areas_are_watched_but_not_added_up():
     match = scene(passing(1) + [HIDDEN] * 50 + passing(2), crowd=12)
     left = match["player_id"].isin([f"home_{i}" for i in range(6)])
     match.loc[left, "x"] = -44.0  # six on the left, six on the right
-    assert labels(play_state(match, KEEPERS), 6, 14) == {"open play"}
+    assert labels(play_state(match), 6, 14) == {"open play"}
     match.loc[match["x"] == 44.0, "x"] = -44.0  # all twelve on the left
-    assert labels(play_state(match, KEEPERS), 6, 14) == {"set piece"}
+    assert labels(play_state(match), 6, 14) == {"set piece"}
 
 
 def test_a_crowd_during_play_is_no_set_piece():
-    state = play_state(scene(passing(4), crowd=[0] * 200 + [15] * 200), KEEPERS)
+    state = play_state(scene(passing(4), crowd=[0] * 200 + [15] * 200))
     assert set(state) == {"open play"}
 
 
@@ -166,17 +166,17 @@ def test_goalkeepers_and_guessed_positions_do_not_count():
     guessed = match["player_id"].isin(["home_0", "home_1"])  # 9 of 18 seen players are left in the area
     match.loc[guessed, ["confidence", "is_visible"]] = [0.2, False]
     match.loc[match["player_id"] == "home_gk", "x"] = 44.0   # both goalkeepers stand there too
-    assert labels(play_state(match, KEEPERS), 6, 14) == {"open play"}
+    assert labels(play_state(match), 6, 14) == {"open play"}
 
 
 def test_a_live_match_gives_the_same_labels_eight_seconds_later():
     ball = (lies((-10, 0), 2) + passing(2) + [HIDDEN] * 60 + moves((-50, -5), (-50, 5), 2) + passing(1)
             + lies((-10, 0), 12) + passing(1) + [HIDDEN] * 40 + moves((52, 33), (44, 0), 15) + passing(3))
     match = scene(ball, crowd=[0] * 900 + [14] * 150 + [3] * (len(ball) - 1050))
-    whole = play_state(match, KEEPERS)
+    whole = play_state(match)
     assert set(whole) == {"open play", "set piece", "stopped"}
     for now in range(250, len(ball) + 1, 83):
-        live = play_state(match[match["frame"] <= now], KEEPERS).iloc[:-200]
+        live = play_state(match[match["frame"] <= now]).iloc[:-200]
         pd.testing.assert_series_equal(live, whole.loc[live.index])
 
 

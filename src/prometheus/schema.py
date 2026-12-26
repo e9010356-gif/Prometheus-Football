@@ -14,8 +14,10 @@ pitch; analysis code calls normalize_direction() so that one chosen team
 always attacks to the right.
 """
 
-COLUMNS = ["period", "frame", "timestamp", "team", "player_id",
+COLUMNS = ["period", "frame", "timestamp", "team", "player_id", "is_goalkeeper",
            "x", "y", "confidence", "is_visible"]
+TEAMS = ("home", "away")
+OPPONENT = {"home": "away", "away": "home"}
 BALL = "ball"  # 'team' and 'player_id' value of the ball rows
 
 
@@ -36,23 +38,29 @@ def validate(df):
     if not df["confidence"].between(0, 1).all():
         raise ValueError("confidence must be between 0 and 1")
 
+    # Every row says whether it is a goalkeeper. An adapter whose data does not tell can ask find_goalkeepers().
+    if df["is_goalkeeper"].dtype != bool:
+        raise ValueError("is_goalkeeper must be True or False in every row")
+    if (df["is_goalkeeper"] & (df["team"] == BALL)).any():
+        raise ValueError("the ball is no goalkeeper")
+
     return True
 
 
-def attack_direction(df, goalkeeper):
-    """Return {period: +1 or -1} for the goalkeeper's team.
+def attack_direction(df, team):
+    """Return {period: +1 or -1} for a team.
 
     +1 = the team attacks to the right (+x) in that period, -1 = to the left.
     The goalkeeper stays near his own goal, so the sign of his average x
     tells which goal he defends (same idea as own_goal_x in first_days/metrics.py).
     """
-    gk = df[(df["player_id"] == goalkeeper) & df["is_visible"]]
-    mean_x = gk.groupby("period")["x"].mean()
+    keepers = df[(df["team"] == team) & df["is_goalkeeper"] & df["is_visible"]]
+    mean_x = keepers.groupby("period")["x"].mean()
     return {int(period): (1 if x < 0 else -1) for period, x in mean_x.items()}
 
 
-def normalize_direction(df, goalkeeper):
-    """Return a copy of df where the goalkeeper's team attacks to the right in every period.
+def normalize_direction(df, team):
+    """Return a copy of df where the team attacks to the right in every period.
 
     Periods where the team attacks to the left are rotated by 180 degrees
     around the centre spot: (x, y) -> (-x, -y). It is a rotation, not a
@@ -60,11 +68,11 @@ def normalize_direction(df, goalkeeper):
     All rows of the period turn together (both teams and the ball), so the
     scene does not change; only the point of view moves to the other side.
     """
-    direction = attack_direction(df, goalkeeper)
+    direction = attack_direction(df, team)
 
-    missing = set(df["period"].unique()) - set(direction)
+    missing = set(df["period"].unique().tolist()) - set(direction)
     if missing:
-        raise ValueError(f"{goalkeeper} has no visible position in period(s) {sorted(missing)}")
+        raise ValueError(f"no visible {team} goalkeeper in period(s) {sorted(missing)}")
 
     return turn(df, direction)
 

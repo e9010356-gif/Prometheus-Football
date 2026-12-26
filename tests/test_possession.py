@@ -22,9 +22,9 @@ def scene(ball_x, players=PLAYERS, fps=25, period=1, first_frame=1):
     rows = []
     for i, x in enumerate(ball_x):
         now = (period, first_frame + i, (i + 1) / fps)
-        rows += [(*now, team, player, player_x, 0.0, 1.0, True) for team, player, player_x in players]
+        rows += [(*now, team, player, False, player_x, 0.0, 1.0, True) for team, player, player_x in players]
         seen = not np.isnan(x)
-        rows.append((*now, BALL, BALL, x, 0.0 if seen else np.nan, float(seen), seen))
+        rows.append((*now, BALL, BALL, False, x, 0.0 if seen else np.nan, float(seen), seen))
     return pd.DataFrame(rows, columns=COLUMNS)
 
 
