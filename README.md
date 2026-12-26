@@ -11,22 +11,55 @@ The goal is not to put a label such as "4-3-3" on a team. It is to follow its sh
 
 ## What it has found so far
 
-All from open data, checked on the pitch and against the event data:
+All from open data, checked on the pitch and against the event data. The numbers, more pictures and the doubts are in **[docs/findings.md](docs/findings.md)**.
 
-- **A team can change without a substitution.** The picture above. Of 182 comparisons of ten minutes with the next ten, this is where the places of a team move most.
-- **A substitution can change more than one name.** At all six home substitutions of two matches the substitute plays 19 to 36 m from the place of the player he replaces, and teammates move over. At all four away substitutions he takes exactly that place.
-- **Closing takes five seconds, opening ten.** That is how long a team needs to get narrow after losing the ball, and wide after winning it.
-- **One team has two shapes.** With the ball it is about 11 m wider than without it. One average over the whole match belongs to neither.
-- **A "change at half-time" can be dead time.** One back line seemed to drop by 6 m. Without the stoppages, 45% of the match, 2 m of it are left.
+### A team can change without a substitution
 
-The numbers, the pictures and the doubts: **[docs/findings.md](docs/findings.md)**
+That is the picture above. Of 182 comparisons of ten minutes with the next ten, this is where the places of a team move most.
+
+### A substitution can change more than one name
+
+At all six home substitutions of two matches the substitute plays 19 to 36 m from the place of the player he replaces, and teammates move over. At all four away substitutions he takes exactly that place.
+
+![Every substitution of the match on the pitch](docs/images/day19_substitutions.png)
+*Every substitution of the match (top: home, bottom: away). Yellow = the substitute, dashed = the place of the player he replaces, arrow = a teammate who moves over.*
+
+### Closing takes five seconds, opening ten
+
+That is how long a team needs to get narrow after losing the ball, and wide after winning it.
+
+![All turnovers laid on top of each other](docs/images/day18_seconds_after.png)
+*All 130 turnovers, lined up on the moment in which the ball changes hands. Top: how the width and the back line change from there. Bottom: what becomes of the lost balls.*
+
+### One team has two shapes
+
+With the ball it is about 11 m wider than without it. One average over the whole match belongs to neither.
+
+![The whole match: who has the ball, the width of the home team, and the pressure on the ball](docs/images/day17_phases.png)
+*Top: who has the ball (white = the game is stopped). Middle: the width of the home team with the ball, without it, and as one average. Bottom: how far the nearest player of each team is from the ball while the opponents have it.*
+
+### A "change at half-time" can be dead time
+
+One back line seemed to drop by 6 m. Without the stoppages, 45% of the match, 2 m of it are left.
 
 ## How it works
 
 1. **Read** the positions of all players and the ball, 25 times per second, into one common format. The rest does not care where they came from.
 2. **Sort the moments.** Who has the ball, and is the game on? Worked out from the positions alone; the event data agrees 97% and 99% of the time.
+
+   ![Who has the ball, on the pitch and from the distances](docs/images/day16_who_has_the_ball.png)
+   *32 seconds of the match. Left: the path of the ball in the colour of the team that has it. Right: the distances behind the answer.*
+
 3. **Measure** both teams in every moment, with and without the ball: width, depth, compactness, back line, goalkeeper, pressure on the ball, and the ten places of the team with whoever stands there.
+
+   ![Team shape in three random moments](docs/images/day10_shape_check.png)
+   *Three random moments: the area of the home team (red), its centre (X), its depth and width (yellow box); the away team in blue.*
+
 4. **Learn what is normal** for each team from the first 15 minutes of a half, and how far the last minutes may be from it. Most ups and downs mean nothing, and the system has to know how large those are.
+
+   ![Three metrics of the away team without the ball, with what is normal for it](docs/images/day22_normal_range.png)
+   *The away team without the ball: the last 5 minutes (blue) and its normal range (grey). The width stays normal nearly all the time. The back line leaves the range shortly before 40:00 of the first half, the pressure on the ball after the 3–1.*
+
 5. *Next:* give the distance from the normal a **score**, find the moment in which a team **leaves it for good**, and write a **report** with the evidence.
 
 It is made to run during a match: played as if it were live, a recording gives the same numbers, at most 8 s later. Every rule in detail: **[docs/how-it-works.md](docs/how-it-works.md)**
@@ -67,7 +100,7 @@ curl -L --create-dirs -o data/raw/Sample_Game_1_RawEventsData.csv https://raw.gi
 
 python main.py                  # the whole pipeline: load, check, measure, compare, learn, count
 python -m pytest                # automatic tests
-python checks/plot_places.py    # figures, for example the one above
+python checks/plot_places.py    # figures, for example the first one above
 ```
 
 Run everything from the project folder. In Windows PowerShell, type `curl.exe` instead of `curl`. Figures are saved to `figures/`, and what is normal for each team to `profiles/`.
