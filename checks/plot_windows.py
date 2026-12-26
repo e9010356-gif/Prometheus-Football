@@ -11,13 +11,12 @@ opponents' centre (bottom). A meter is equally tall in both rows, so the
 rows can be compared by eye. Phases are still mixed and dead balls are
 still in (Day 17).
 """
-import os
-
 import matplotlib.pyplot as plt
 
-from prometheus.display import AWAY_COLOR, FIG_DIR, HOME_COLOR, mmss
-from prometheus.metrica_adapter import AWAY_GK, AWAY_PATH, GOALKEEPERS, HOME_GK, HOME_PATH, load_match
-from prometheus.pitch import HALF_LENGTH, draw_arrow, draw_pitch
+from prometheus.display import mmss
+from prometheus.drawing import AWAY_COLOR, COLORS, HOME_COLOR, draw_arrow, draw_pitch, save
+from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_match
+from prometheus.pitch import HALF_LENGTH
 from prometheus.schema import BALL, normalize_direction
 from prometheus.shape import BACK_LINE, outfield_rows
 from prometheus.team_metrics import match_metrics
@@ -41,17 +40,16 @@ def pick_frames(home, ball_visible):
 def draw_moment(ax, rows, metrics):
     """One frame on the pitch: both teams, the home back line and the opponents' centre."""
     draw_pitch(ax)
-    home = outfield_rows(rows, "home", HOME_GK).sort_values("x")
-    away = outfield_rows(rows, "away", AWAY_GK)
+    home, away = outfield_rows(rows, "home").sort_values("x"), outfield_rows(rows, "away")
     back, rest = home.iloc[:BACK_LINE], home.iloc[BACK_LINE:]
-    keepers = rows[rows["player_id"].isin([HOME_GK, AWAY_GK])]
+    keepers = rows[rows["is_goalkeeper"]]
     ball = rows[rows["team"] == BALL]
 
     ax.scatter(rest["x"], rest["y"], s=130, color=HOME_COLOR, edgecolors="black", zorder=4)
     ax.scatter(back["x"], back["y"], s=130, color="gold", edgecolors="black", zorder=5)
     ax.scatter(away["x"], away["y"], s=130, color=AWAY_COLOR, edgecolors="black", zorder=4)
-    colors = [HOME_COLOR if team == "home" else AWAY_COLOR for team in keepers["team"]]
-    ax.scatter(keepers["x"], keepers["y"], s=130, color=colors, marker="s", edgecolors="black", zorder=4)
+    ax.scatter(keepers["x"], keepers["y"], s=130, color=[COLORS[team] for team in keepers["team"]], marker="s",
+               edgecolors="black", zorder=4)
     ax.scatter(ball["x"], ball["y"], s=60, color="white", edgecolors="black", zorder=8)
 
     back_x, centre_x = back["x"].mean(), away["x"].mean()
@@ -65,11 +63,10 @@ def draw_moment(ax, rows, metrics):
 if __name__ == "__main__":
     print("Loading the match and computing every metric for both teams...", flush=True)
     match = load_match(HOME_PATH, AWAY_PATH)
-    home = match_metrics(match, GOALKEEPERS)["home"]
-    os.makedirs(FIG_DIR, exist_ok=True)
+    home = match_metrics(match)["home"]
 
     # Figure 1: the same gap at two very different back line heights.
-    view = normalize_direction(match, HOME_GK)  # home attacks to the right
+    view = normalize_direction(match, "home")  # home attacks to the right
     ball_visible = view[view["team"] == BALL].set_index("frame")["is_visible"]
     fig, axes = plt.subplots(1, len(LINE_HEIGHTS), figsize=(16, 6.4), layout="constrained")
     for ax, frame in zip(axes, pick_frames(home, ball_visible)):
@@ -81,9 +78,7 @@ if __name__ == "__main__":
         ax.set_title(title)
     fig.suptitle("Two moments: the back line is 40 m deeper, the gap to the opponents' centre is the same\n"
                  "home red, its back line gold; away blue, X = centre of its outfield players", fontsize=13)
-    out_path = os.path.join(FIG_DIR, "day13_line_opp_gap.png")
-    fig.savefig(out_path, dpi=110)
-    print("Saved:", out_path)
+    save(fig, "day13_line_opp_gap.png")
 
     # Figure 2: 1-, 3- and 5-minute windows over the whole match.
     columns = [column for column, _, _ in PANELS]
@@ -116,7 +111,5 @@ if __name__ == "__main__":
     fig.suptitle("Home back line: from its own goal line it swings with the play, "
                  "from the opponents' centre it hardly moves\n"
                  "same scale in both rows - phases mixed, dead balls included", fontsize=13)
-    out_path = os.path.join(FIG_DIR, "day13_windows.png")
-    fig.savefig(out_path, dpi=110)
-    print("Saved:", out_path)
+    save(fig, "day13_windows.png")
     plt.show()

@@ -12,7 +12,7 @@ on the pitch does not become calmer: it follows the ball in both phases.
 """
 import pandas as pd
 
-from prometheus.metrica_adapter import AWAY_PATH, GOALKEEPERS, HOME_PATH, load_match
+from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_match
 from prometheus.phases import phase_tables, play_state
 from prometheus.possession import team_in_possession
 from prometheus.team_metrics import match_metrics
@@ -24,8 +24,8 @@ COLUMNS = ["line_height", "line_opp_gap", "width", "depth", "stretch_index",
 if __name__ == "__main__":
     print("Loading the match and computing every metric for both teams...", flush=True)
     match = load_match(HOME_PATH, AWAY_PATH)
-    tables = match_metrics(match, GOALKEEPERS)
-    phases = phase_tables(tables, team_in_possession(match), play_state(match, GOALKEEPERS))
+    tables = match_metrics(match)
+    phases = phase_tables(tables, team_in_possession(match), play_state(match))
 
     # Is the noise a trembling measurement? No: a frame hardly differs from the
     # middle of its two neighbours. The ups and downs below are the game itself.

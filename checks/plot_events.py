@@ -12,22 +12,19 @@ Figure 2 (day15_passes_and_line.png): completed passes per minute and the back
 line, both as an average of the last 5 minutes. The first comes from events,
 the second from positions.
 """
-import os
-
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from prometheus.display import AWAY_COLOR, FIG_DIR, HOME_COLOR, mmss
+from prometheus.display import mmss, number
+from prometheus.drawing import COLORS, HOME_COLOR, draw_pitch, mark_goals, save
 from prometheus.event_metrics import event_counts, half_totals, score_timeline
-from prometheus.metrica_adapter import AWAY_PATH, FPS, GOALKEEPERS, HOME_GK, HOME_PATH, load_match
+from prometheus.metrica_adapter import AWAY_PATH, FPS, HOME_PATH, load_match
 from prometheus.metrica_events import EVENTS_PATH, load_events
-from prometheus.pitch import draw_pitch
 from prometheus.schema import BALL, attack_direction, turn
 from prometheus.team_metrics import match_metrics
 from prometheus.time_windows import frames_in, window_means
 
-COLORS = {"home": HOME_COLOR, "away": AWAY_COLOR}
 SHOT_MARKERS = {  # outcome -> (marker, size, filled, label)
     "goal": ("*", 420, True, "goal"),
     "saved": ("o", 90, True, "saved"),
@@ -55,7 +52,7 @@ def draw_move(ax, move, ball):
                     arrowprops=dict(arrowstyle="-|>", color=COLORS[event.team], linewidth=2.2,
                                     linestyle="-" if good else "--", shrinkA=0, shrinkB=0))
         ax.scatter(event.start_x, event.start_y, s=170, color=COLORS[event.team], edgecolors="black", zorder=5)
-        ax.text(event.start_x, event.start_y, event.player_id.replace("Player", ""), color="white", fontsize=8,
+        ax.text(event.start_x, event.start_y, number(event.player_id), color="white", fontsize=8,
                 fontweight="bold", ha="center", va="center", zorder=6)
 
 
@@ -79,9 +76,8 @@ if __name__ == "__main__":
     print("Loading the match and its events, computing every metric for both teams...", flush=True)
     match = load_match(HOME_PATH, AWAY_PATH)
     events = load_events(EVENTS_PATH, match)
-    tables = match_metrics(match, GOALKEEPERS)
+    tables = match_metrics(match)
     goals = score_timeline(events)
-    os.makedirs(FIG_DIR, exist_ok=True)
 
     # Is a pass really a pass? 0.4 seconds earlier the ball should already be with the player.
     print("\nBall 0.4 s before the event, distance to the player (tracking data, median):")
@@ -92,7 +88,7 @@ if __name__ == "__main__":
               f"({reached:.0%} of {len(rows)} reach a teammate)")
 
     # Figure 1: everything in the home team's view, so both halves go the same way.
-    home_direction = attack_direction(match, HOME_GK)
+    home_direction = attack_direction(match, "home")
     view = turn(events, home_direction)
     last = goals.iloc[-1]
     before = view[view["frame"] <= last["frame"]]
@@ -110,9 +106,8 @@ if __name__ == "__main__":
     axes[1].set_title(f"All shots: home {shots.loc['home', 'shots']} ({shots.loc['home', 'shots_on_target']} on "
                       f"target), away {shots.loc['away', 'shots']} ({shots.loc['away', 'shots_on_target']} on "
                       f"target)\nhome (red) attacks to the right, away (blue) to the left", fontsize=11)
-    out_path = os.path.join(FIG_DIR, "day15_events_on_pitch.png")
-    fig.savefig(out_path, dpi=110)
-    print("\nSaved:", out_path)
+    print()
+    save(fig, "day15_events_on_pitch.png")
 
     # Figure 2: events and positions on the same clock.
     per_minute, line = {}, {}
@@ -132,13 +127,7 @@ if __name__ == "__main__":
             for team in COLORS:
                 ax.plot(minutes.iloc[::25], series[team][rows].iloc[::25], color=COLORS[team], linewidth=2, label=team)
             ax.grid(alpha=0.3)
-        for goal in goals[goals["period"] == period].itertuples():
-            for ax in axes[:, col]:
-                ax.axvline(goal.timestamp / 60, color="gray", linewidth=1, zorder=1)
-            axes[0, col].annotate(f"{goal.home}-{goal.away}", (goal.timestamp / 60, 1),
-                                  xycoords=("data", "axes fraction"), textcoords="offset points",
-                                  xytext=(0, 3 + 12 * (goal.Index % 2)),  # two heights: goals can be close
-                                  ha="center", color="dimgray", fontsize=11)
+        mark_goals(axes[:, col], goals, period, color="gray", zorder=1)
 
         # Where one team passed most compared with the other.
         frame = (per_minute["home"] - per_minute["away"])[rows].abs().idxmax()
@@ -164,7 +153,6 @@ if __name__ == "__main__":
     fig.legend(handles, labels, loc="outside lower center", ncols=2)
     fig.suptitle("Average of the last 5 minutes: passes from the event data (top), back line from the positions "
                  "(bottom)\ngray lines = goals, phases mixed, dead balls included", fontsize=13)
-    out_path = os.path.join(FIG_DIR, "day15_passes_and_line.png")
-    fig.savefig(out_path, dpi=110)
-    print("\nSaved:", out_path)
+    print()
+    save(fig, "day15_passes_and_line.png")
     plt.show()

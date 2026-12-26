@@ -7,14 +7,13 @@ Dashed lines mark each line's average x. The numbers in the titles come
 from shape_series(); in the terminal they are computed again with plain
 Python (sort the players, take the averages) and compared.
 """
-import os
-
 import matplotlib.pyplot as plt
 import numpy as np
 
-from prometheus.display import FIG_DIR, mmss
-from prometheus.metrica_adapter import AWAY_PATH, HOME_GK, HOME_PATH, load_match
-from prometheus.pitch import HALF_LENGTH, draw_arrow, draw_pitch
+from prometheus.display import mmss
+from prometheus.drawing import draw_arrow, draw_pitch, save
+from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_match
+from prometheus.pitch import HALF_LENGTH
 from prometheus.schema import BALL, normalize_direction
 from prometheus.shape import BACK_LINE, FRONT_LINE, outfield_rows, shape_series
 
@@ -35,8 +34,8 @@ def split_lines(players):
 if __name__ == "__main__":
     print("Loading the match and computing shape metrics...", flush=True)
     match = load_match(HOME_PATH, AWAY_PATH)
-    view = normalize_direction(match, HOME_GK)  # home attacks to the right
-    home_shape = shape_series(view, "home", HOME_GK)
+    view = normalize_direction(match, "home")  # home attacks to the right
+    home_shape = shape_series(view, "home")
 
     rng = np.random.default_rng(SEED)
     frames = np.sort(rng.choice(home_shape.index.to_numpy(), size=N_FRAMES, replace=False))
@@ -47,7 +46,7 @@ if __name__ == "__main__":
         rows = view[view["frame"] == frame]
         s = home_shape.loc[frame]
         period, t = int(s["period"]), s["timestamp"]
-        lines = split_lines(outfield_rows(rows, "home", HOME_GK))
+        lines = split_lines(outfield_rows(rows, "home"))
         line_x = {name: group["x"].mean() for name, group in lines.items()}
 
         # Plain Python check: the same three numbers without shape_series.
@@ -63,7 +62,7 @@ if __name__ == "__main__":
         draw_pitch(ax)
         away = rows[rows["team"] == "away"]
         ax.scatter(away["x"], away["y"], s=90, color="lightgray", edgecolors="black", zorder=3)
-        gk = rows[rows["player_id"] == HOME_GK]
+        gk = rows[(rows["team"] == "home") & rows["is_goalkeeper"]]
         ax.scatter(gk["x"], gk["y"], s=130, color="red", marker="s", edgecolors="black", zorder=4)
         for name, group in lines.items():
             color = LINE_COLORS[name]
@@ -82,8 +81,6 @@ if __name__ == "__main__":
     fig.suptitle("Home team lines in 3 random frames (seed 10), home attacks to the right\n"
                  "gold = back line (4 deepest), orange = midfield, red = attack (2 most advanced); "
                  "away team grey", fontsize=13)
-    os.makedirs(FIG_DIR, exist_ok=True)
-    out_path = os.path.join(FIG_DIR, "day11_lines_check.png")
-    fig.savefig(out_path, dpi=110)
-    print("\nSaved:", out_path)
+    print()
+    save(fig, "day11_lines_check.png")
     plt.show()

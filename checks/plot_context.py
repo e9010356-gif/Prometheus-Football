@@ -14,28 +14,25 @@ cards of each team, and how near it is to the ball while the opponents have it.
 Figure 2 (day19_substitutions.png): every substitution on the pitch, with the
 places of the whole team before and after it.
 """
-import os
-
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from scipy.optimize import linear_sum_assignment
 
-from prometheus.display import AWAY_COLOR, FIG_DIR, HOME_COLOR, mmss
+from prometheus.display import mmss, number
+from prometheus.drawing import AWAY_COLOR, COLORS, HOME_COLOR, draw_change, save
 from prometheus.event_metrics import score_timeline
 from prometheus.match_context import context_events, score_state
-from prometheus.metrica_adapter import AWAY_PATH, FPS, GOALKEEPERS, HOME_PATH, load_match
-from prometheus.metrica_events import EVENTS_PATH, load_events
+from prometheus.metrica_adapter import AWAY_PATH, FPS, HOME_PATH, load_match
+from prometheus.metrica_events import EVENTS_PATH, load_events, second_sample
 from prometheus.phases import phase_tables, play_state, starts
-from prometheus.pitch import HALF_WIDTH, draw_pitch
+from prometheus.pitch import HALF_WIDTH
+from prometheus.places import FROM_CENTRE, average_places, find_places, looks, places_moved, player_places
 from prometheus.possession import team_in_possession
-from prometheus.schema import BALL, attack_direction, normalize_direction
-from prometheus.team_metrics import OPPONENT, match_metrics
+from prometheus.schema import BALL, OPPONENT, TEAMS, attack_direction, normalize_direction
+from prometheus.team_metrics import match_metrics
 from prometheus.time_windows import PHASE_COVERAGE, window_means
 
-COLORS = {"home": HOME_COLOR, "away": AWAY_COLOR}
 LANES = {"home": 1, "away": 0}  # figure 1: the height of each team in the upper row
-SUBSTITUTE_COLOR = "gold"
 MINUTE = 60 * FPS               # frames
 AROUND = 10                     # minutes before and after a substitution
 
@@ -53,7 +50,7 @@ def goals_from_kick_offs(match, state):
     clock, period, on = ball["timestamp"], ball["period"], state != "stopped"
     last_on = clock.where(on).groupby(period).ffill().groupby(period).shift()
     at_centre = np.hypot(ball["x"], ball["y"]) < 2
-    direction = attack_direction(match, GOALKEEPERS["home"])
+    direction = attack_direction(match, "home")
 
     found = []
     for frame in ball.index[starts(on, period) & (clock - last_on > 30) & at_centre]:
@@ -65,48 +62,35 @@ def goals_from_kick_offs(match, state):
     return found
 
 
-def places(match, owner, state, context, change):
-    """The average place of every outfield player of the team before and after a substitution.
+def without_the_ball(match, phases):
+    """The players of both teams once per second, in open play while the opponents have the ball."""
+    return {team: looks(normalize_direction(match, team), phases[team]["without"], team) for team in TEAMS}
 
-    Measured from the centre of the team, in open play while the opponents have the ball, AROUND minutes to
-    each side. The time is shorter at half-time, or when the same team changes again (more than a minute apart).
-    Returns (centre, before, after), with the team attacking to the right.
+
+def around_change(rows, context, change):
+    """The ten places of the team before and after a substitution, up to AROUND minutes to each side.
+
+    rows: from without_the_ball(). The time is shorter at half-time, or when the same team changes again (more than
+    a minute apart). Returns the rows of find_places() with a column `side`: "before" or "after".
     """
     team, frame = change["team"], change["frame"]
     others = context.loc[(context["kind"] == "substitution") & (context["team"] == team), "frame"]
     begin = max([frame - AROUND * MINUTE, *others[others < frame - MINUTE]])
     end = min([frame + AROUND * MINUTE, *others[others > frame + MINUTE]])
-
-    period = match[match["team"] == BALL].set_index("frame")["period"]
-    counts = (owner == OPPONENT[team]) & (state == "open play") & (period == change["period"])
-    view = normalize_direction(match[match["frame"].isin(counts.index[counts])], GOALKEEPERS[team])
-    view = view[(view["team"] == team) & (view["player_id"] != GOALKEEPERS[team]) & view["is_visible"]]
-
-    sides = []
-    for first, last in ((begin + 1, frame - 1), (frame + 1, end - 1)):
-        part = view[view["frame"].between(first, last)]
-        from_centre = part[["x", "y"]] - part.groupby("frame")[["x", "y"]].transform("mean")
-        sides.append(from_centre.groupby(part["player_id"], observed=True).mean())
-    return view[["x", "y"]].mean(), *sides
+    near = rows[team][(rows[team]["period"] == change["period"]) & rows[team]["frame"].between(begin + 1, end - 1)]
+    side = np.where(near["frame"] < frame, "before", "after")
+    return find_places(near, side).assign(side=side)
 
 
-def from_his_place(before, after, change):
-    """How far everybody plays now from the place of the player who went off, the nearest one first."""
-    old = before.loc[change["replaced_id"]]
-    return np.hypot(after["x"] - old["x"], after["y"] - old["y"]).sort_values()
+def from_his_place(stands, average, change):
+    """The old place of the player who goes off, and how far from it the substitute plays."""
+    own = player_places(stands, ["side"])
+    old, new = own["before", change["replaced_id"]], own["after", change["player_id"]]
+    way = average.loc[("after", new), FROM_CENTRE] - average.loc[("before", old), FROM_CENTRE]
+    return old, np.hypot(*way)
 
 
-def places_moved(before, after):
-    """How far the ten places of the team have moved on average, whoever stands there now.
-
-    Old and new places are paired so that they fit best (scipy does that). Without a substitution they
-    also move, 2 to 3 m from one 10 minutes to the next.
-    """
-    apart = np.hypot(*(after.to_numpy()[:, None] - before.to_numpy()).transpose(2, 0, 1))
-    return apart[linear_sum_assignment(apart ** 2)].mean()
-
-
-def print_checks(name, match, events, owner, state, context):
+def print_checks(name, match, events, state, context, rows):
     """Is the list right, and what do the substitutions change?"""
     print(f"\n{name}:")
     changes, cards = context[context["kind"] == "substitution"], context[context["kind"].str.endswith("_card")]
@@ -120,17 +104,19 @@ def print_checks(name, match, events, owner, state, context):
     print(f"  {len(goals)} goals in the event data, {len(seen)} found from the positions alone; "
           f"same half and same team every time: {goals == seen}")
 
-    rows = {}
+    found = {}
     for _, change in changes.iterrows():
-        _, before, after = places(match, owner, state, context, change)
-        apart = from_his_place(before, after, change)
+        stands = around_change(rows, context, change)
+        average = average_places(stands, ["side"])
+        old, apart = from_his_place(stands, average, change)
+        there_now, share = average.loc[("after", old), ["player_id", "share"]]
         when = f"period {change['period']}, {mmss(change['timestamp'])}, {change['team']}"
-        rows[f"{when}: {change['player_id']} for {change['replaced_id']}"] = {
-            "from the old place (m)": round(apart[change["player_id"]]),
-            "nearest to it now": f"{apart.index[0]} ({apart.iloc[0]:.0f} m)",
-            "places of the team moved (m)": round(places_moved(before, after), 1)}
+        found[f"{when}: {number(change['player_id'])} for {number(change['replaced_id'])}"] = {
+            "from the old place (m)": round(apart),
+            "who stands there now": f"{number(there_now)} ({share:.0%} of the time)",
+            "the ten places moved (m)": round(places_moved(average, "before", "after").mean(), 1)}
     print(f"  where the substitutes play without the ball, average of up to {AROUND} minutes before and after:")
-    print(pd.DataFrame.from_dict(rows, orient="index").to_string())
+    print(pd.DataFrame.from_dict(found, orient="index").to_string())
 
 
 def step_or_drift(distance, minutes, goal):
@@ -245,67 +231,43 @@ def draw_match(tables, phases, context, score, state):
 
 # ---------------------------------------------------------------- figure 2
 
-def draw_substitution(ax, match, owner, state, context, change):
-    """The places of the whole team after a substitution. Arrows: who plays now more than 5 m from where he was."""
-    team, comes, goes = change["team"], change["player_id"], change["replaced_id"]
-    centre, before, after = places(match, owner, state, context, change)
-    then, now, old = before + centre, after + centre, before.loc[goes] + centre
-    moved = now[np.hypot(*(now - then.reindex(now.index)).to_numpy().T) > 5]
-    draw_pitch(ax)
-    for player, place in now.iterrows():
-        new = player == comes
-        ax.scatter(*place, s=330 if new else 240, color=SUBSTITUTE_COLOR if new else COLORS[team], edgecolors="black",
-                   zorder=5)
-        ax.text(*place, number(player), ha="center", va="center_baseline", fontsize=11, fontweight="bold",
-                color="black" if new or team == "away" else "white", zorder=6)
-    for player, place in moved.iterrows():
-        ax.scatter(*then.loc[player], s=28, color="white", zorder=3)
-        ax.annotate("", xy=tuple(place), xytext=tuple(then.loc[player]), zorder=4,
-                    arrowprops=dict(arrowstyle="-|>", color="white", linewidth=1.8, shrinkA=0, shrinkB=8))
+def draw_substitution(ax, rows, context, change):
+    """The ten places after a substitution. Arrows: teammates who stand on another place than before."""
+    comes, goes = change["player_id"], change["replaced_id"]
+    stands = around_change(rows, context, change)
+    average = average_places(stands, ["side"])
+    old, apart = from_his_place(stands, average, change)
+    moved, then = draw_change(ax, stands, "side", "before", "after", change["team"], yellow=[comes])
 
-    # Where the replaced player was, with his number on the side with the most room.
-    ax.scatter(*old, s=420, facecolors="none", edgecolors="white", linewidths=2, linestyle="--", zorder=7)
-    taken = pd.concat([now, then.loc[moved.index]]).to_numpy()
-    sides = [old.to_numpy() + side for side in ([0, -4.5], [0, 4.5], [8.5, 0], [-8.5, 0])]
-    label = max((side for side in sides if side[0] < 18), key=lambda side: np.hypot(*(taken - side).T).min())
-    ax.text(*label, f"{number(goes)} was here", ha="center", va="center", color="white", fontsize=11, zorder=8)
+    # Where the replaced player was, with his number on the side with the most room (and inside of the picture).
+    was = then.loc[old].to_numpy()
+    ax.scatter(*was, s=620, facecolors="none", edgecolors="white", linewidths=2, linestyle="--", zorder=4.5)
+    taken = np.concatenate([average.loc["after", ["x", "y"]].to_numpy(dtype=float), then.loc[moved["was"]].to_numpy()])
+    sides = [(min(was[0] + ahead, 14), was[1] + left) for ahead, left in ((0, -5.5), (0, 5.5), (9.5, 0), (-9.5, 0))]
+    label = max(sides, key=lambda side: np.hypot(*(taken - side).T).min())
+    ax.text(*label, f"{number(goes)} was here", ha="center", va="center", color="white", fontsize=12, zorder=8)
 
-    ax.set_xlim(-42, 24)
-    ax.set_ylim(-28, 28)
-    ax.set(xticks=[], yticks=[], xlabel="", ylabel="")
-    away_from_it = from_his_place(before, after, change)[comes]
-    ax.set_title(f"{team}, period {change['period']}, {mmss(change['timestamp'])}: {number(comes)} for {number(goes)}\n"
-                 f"{number(comes)} plays {away_from_it:.0f} m from the place of {number(goes)}", fontsize=12)
-
-
-def number(player):
-    """The number on the shirt: Player12 -> 12."""
-    return player.replace("Player", "").strip()
-
-
-def save(fig, name):
-    path = os.path.join(FIG_DIR, name)
-    fig.savefig(path, dpi=110)
-    print("Saved:", path)
+    ax.set_title(f"{change['team']}, period {change['period']}, {mmss(change['timestamp'])}: {number(comes)} for "
+                 f"{number(goes)}\n{number(comes)} plays {apart:.0f} m from the place of {number(goes)}", fontsize=13)
 
 
 if __name__ == "__main__":
     print("Loading the match and its events, computing every metric for both teams...", flush=True)
     match = load_match(HOME_PATH, AWAY_PATH)
     events = load_events(EVENTS_PATH, match)
-    owner, state = team_in_possession(match), play_state(match, GOALKEEPERS)
-    tables = match_metrics(match, GOALKEEPERS)
-    phases = phase_tables(tables, owner, state)
+    tables, state = match_metrics(match), play_state(match)
+    phases = phase_tables(tables, team_in_possession(match), state)
     context, score = context_events(match, events, state), score_state(events, tables["home"])
-    os.makedirs(FIG_DIR, exist_ok=True)
+    rows = without_the_ball(match, phases)
 
-    print_checks("Sample_Game_1", match, events, owner, state, context)
-    paths = [path.replace("Game_1", "Game_2") for path in (HOME_PATH, AWAY_PATH, EVENTS_PATH)]
-    if all(os.path.exists(path) for path in paths):
-        second = load_match(*paths[:2])
-        their_events, their_state = load_events(paths[2], second), play_state(second, GOALKEEPERS)
-        print_checks("Sample_Game_2", second, their_events, team_in_possession(second), their_state,
-                     context_events(second, their_events, their_state))
+    print_checks("Sample_Game_1", match, events, state, context, rows)
+    second = second_sample()
+    if second:
+        second, their_events = second
+        their_state = play_state(second)
+        their_phases = phase_tables(match_metrics(second), team_in_possession(second), their_state)
+        print_checks("Sample_Game_2", second, their_events, their_state,
+                     context_events(second, their_events, their_state), without_the_ball(second, their_phases))
 
     # Day 17 said that the away team stops closing down little by little. With the goals next to it?
     goal = context[context["kind"] == "goal"].iloc[-1]
@@ -320,13 +282,13 @@ if __name__ == "__main__":
 
     save(draw_match(tables, phases, context, score, state), "day19_context.png")
     changes = context[context["kind"] == "substitution"]
-    fig, axes = plt.subplots(2, 3, figsize=(16, 10.6), layout="constrained")
+    fig, axes = plt.subplots(2, 3, figsize=(17, 11), layout="constrained")
     fig.get_layout_engine().set(h_pad=0.1)
-    for row, team in zip(axes, COLORS):
-        for ax, (_, change) in zip(row, changes[changes["team"] == team].iterrows()):
-            draw_substitution(ax, match, owner, state, context, change)
-    fig.suptitle("Every substitution of the match: average places without the ball in the 10 minutes after it "
+    for axes_of_team, team in zip(axes, TEAMS):
+        for ax, (_, change) in zip(axes_of_team, changes[changes["team"] == team].iterrows()):
+            draw_substitution(ax, rows, context, change)
+    fig.suptitle("Every substitution of the match: the ten places without the ball in the 10 minutes after it "
                  "(or fewer)\nyellow = the substitute, dashed = the place of the player he replaces, "
-                 "arrows = who now plays more than 5 m from where he was", fontsize=13)
+                 "arrow = a teammate who now stands on another place", fontsize=14)
     save(fig, "day19_substitutions.png")
     plt.show()

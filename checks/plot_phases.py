@@ -15,25 +15,23 @@ Figure 2 (day17_phases.png): the whole match. Which moments count, the width
 of the home team with and without the ball, and how near each team is to the
 ball while the opponents have it.
 """
-import os
-
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from matplotlib.patches import Rectangle
 
-from prometheus.display import AWAY_COLOR, FIG_DIR, HOME_COLOR, mmss
+from prometheus.display import mmss
+from prometheus.drawing import COLORS, HOME_COLOR, draw_pitch, mark_goals, save
 from prometheus.event_metrics import PRESS_FROM_X, pressing, pressing_events, score_timeline
-from prometheus.metrica_adapter import AWAY_PATH, FPS, GOALKEEPERS, HOME_PATH, load_match
-from prometheus.metrica_events import EVENTS_PATH, load_events
+from prometheus.metrica_adapter import AWAY_PATH, FPS, HOME_PATH, load_match
+from prometheus.metrica_events import EVENTS_PATH, load_events, second_sample
 from prometheus.phases import CROWD_X, CROWD_Y, balls_won, crowd_at_goal, phase_tables, play_state
-from prometheus.pitch import HALF_LENGTH, HALF_WIDTH, draw_pitch
+from prometheus.pitch import HALF_LENGTH, HALF_WIDTH
 from prometheus.possession import team_in_possession
-from prometheus.schema import BALL, attack_direction, normalize_direction, turn
-from prometheus.team_metrics import OPPONENT, match_metrics
+from prometheus.schema import BALL, OPPONENT, TEAMS, attack_direction, normalize_direction, turn
+from prometheus.team_metrics import match_metrics
 from prometheus.time_windows import PHASE_COVERAGE, window_means
 
-COLORS = {"home": HOME_COLOR, "away": AWAY_COLOR}
 SET_PIECE_COLOR = "goldenrod"
 PLAYS_ON = ("pass", "touch", "clearance", "shot", "lost", "restart")  # events in which a player plays the ball
 STOPS = ("out", "goal", "off_target", "stopped")                      # outcomes after which the game is stopped
@@ -90,8 +88,8 @@ def print_checks(name, match, events, owner, state):
 def print_pressing(events, match, tables, owner):
     """PPDA per half, and what it would be without asking who had the ball."""
     print("\nPPDA, first and second half:")
-    for team, goalkeeper in GOALKEEPERS.items():
-        view = turn(events, attack_direction(match, goalkeeper))
+    for team in TEAMS:
+        view = turn(events, attack_direction(match, team))
         result = pressing(view, tables[team], owner, team)
         always = pd.Series(OPPONENT[team], index=owner.index)  # as if the opponents had the ball all the time
         naive = pressing(view, tables[team], always, team)
@@ -104,11 +102,11 @@ def print_pressing(events, match, tables, owner):
 
 def draw_set_piece(ax, match, state):
     """The most crowded set piece of the match, in the frame of the kick."""
-    crowd = crowd_at_goal(match, GOALKEEPERS)
+    crowd = crowd_at_goal(match)
     begins = state.index[(state == "set piece") & (state.shift() != "set piece")]
     frame = crowd[begins].idxmax()
     rows = match[(match["frame"] == frame) & match["is_visible"]]
-    outfield = rows[(rows["team"] != BALL) & ~rows["player_id"].isin(GOALKEEPERS.values())]
+    outfield = rows[(rows["team"] != BALL) & ~rows["is_goalkeeper"]]
     side = np.sign(rows.loc[rows["team"] == BALL, "x"].iloc[0])
 
     draw_pitch(ax)
@@ -128,7 +126,7 @@ def draw_set_piece(ax, match, state):
 def draw_balls_won(ax, match, won):
     """Where each team wins the ball in open play, home attacking to the right."""
     draw_pitch(ax)
-    view = turn(won, attack_direction(match, GOALKEEPERS["home"]))
+    view = turn(won, attack_direction(match, "home"))
     counts = []
     for team, color in COLORS.items():
         place = view[view["team"] == team]
@@ -150,7 +148,7 @@ def draw_pressure(ax, match, tables, phases, period, since):
     at_feet = tables["home"].loc[distance.index, "ball_distance"] < 0.5
     frame = (distance[at_feet] - distance.mean()).abs().idxmin()
 
-    rows = normalize_direction(match[match["period"] == period], GOALKEEPERS["home"])
+    rows = normalize_direction(match[match["period"] == period], "home")
     rows = rows[(rows["frame"] == frame) & rows["is_visible"]]
     ball_x, ball_y = rows.loc[rows["team"] == BALL, ["x", "y"]].iloc[0]
     away = rows[rows["team"] == "away"]
@@ -178,7 +176,7 @@ def draw_pressure(ax, match, tables, phases, period, since):
 def draw_pressing(ax, match, events, tables, owner, team, period):
     """The passes and the defensive actions behind one PPDA value, the pressing team attacking to the right."""
     draw_pitch(ax)
-    view = turn(events, attack_direction(match, GOALKEEPERS[team]))
+    view = turn(events, attack_direction(match, team))
     passes, actions = pressing_events(view[view["period"] == period], tables[team], owner, team)
     ax.add_patch(Rectangle((PRESS_FROM_X, -HALF_WIDTH), HALF_LENGTH - PRESS_FROM_X, 2 * HALF_WIDTH,
                            color="white", alpha=0.18, linewidth=0, zorder=1))
@@ -215,12 +213,7 @@ def draw_match(tables, phases, owner, state, goals):
                            step="mid", label="set piece")
         strip.set_yticks([])
         strip.set_title(f"Period {period}", loc="right", fontsize=13)
-        for goal in goals[goals["period"] == period].itertuples():
-            for ax in axes[:, col]:
-                ax.axvline(goal.timestamp / 60, color="black", linewidth=1, zorder=3)
-            strip.annotate(f"{goal.home}-{goal.away}", (goal.timestamp / 60, 1), xycoords=("data", "axes fraction"),
-                           xytext=(0, 3 + 12 * (goal.Index % 2)), textcoords="offset points",  # goals can be close
-                           ha="center", color="dimgray", fontsize=11)
+        mark_goals(axes[:, col], goals, period)
 
         full = clock.index[half & (clock["timestamp"] >= 5 * 60)][::FPS]  # from the first full window on, once a second
         minutes = clock.loc[full, "timestamp"] / 60
@@ -251,28 +244,19 @@ def draw_match(tables, phases, owner, state, goals):
     return fig
 
 
-def save(fig, name):
-    path = os.path.join(FIG_DIR, name)
-    fig.savefig(path, dpi=110)
-    print("Saved:", path)
-
-
 if __name__ == "__main__":
     print("Loading the match and its events, computing every metric for both teams...", flush=True)
     match = load_match(HOME_PATH, AWAY_PATH)
     events = load_events(EVENTS_PATH, match)
-    tables = match_metrics(match, GOALKEEPERS)
+    tables = match_metrics(match)
     owner = team_in_possession(match)
-    state = play_state(match, GOALKEEPERS)
+    state = play_state(match)
     phases = phase_tables(tables, owner, state)
-    os.makedirs(FIG_DIR, exist_ok=True)
 
     print_checks("Sample_Game_1", match, events, owner, state)
-    paths = [path.replace("Game_1", "Game_2") for path in (HOME_PATH, AWAY_PATH, EVENTS_PATH)]
-    if all(os.path.exists(path) for path in paths):
-        second = load_match(*paths[:2])
-        print_checks("Sample_Game_2", second, load_events(paths[2], second), team_in_possession(second),
-                     play_state(second, GOALKEEPERS))
+    second = second_sample()
+    if second:
+        print_checks("Sample_Game_2", *second, team_in_possession(second[0]), play_state(second[0]))
     print_pressing(events, match, tables, owner)
     print()
 

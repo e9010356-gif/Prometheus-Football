@@ -14,7 +14,8 @@ import time
 import numpy as np
 
 from prometheus.display import mmss
-from prometheus.metrica_adapter import AWAY_PATH, FPS, GOALKEEPERS, HOME_PATH, load_match
+from prometheus.metrica_adapter import AWAY_PATH, FPS, HOME_PATH, load_match
+from prometheus.schema import TEAMS
 from prometheus.team_metrics import match_metrics
 from prometheus.time_windows import MIN_COVERAGE, WINDOWS, LiveWindow, window_means
 
@@ -30,14 +31,14 @@ if __name__ == "__main__":
     second = ((match["timestamp"] * FPS).round().astype(int) - 1) // FPS  # 0 = the first second of play
 
     windows = {(team, metric, length): LiveWindow(length, round(MIN_COVERAGE * length * 60 * FPS))
-               for team in GOALKEEPERS for metric in METRICS for length in WINDOWS}
+               for team in TEAMS for metric in METRICS for length in WINDOWS}
     latest = {}  # the newest average of every window
     took = []    # computing time of every second of play
 
     print("clock | back line, average of the last minute | computing time")
     for number, new_frames in match.groupby(second):
         start = time.perf_counter()
-        for team, table in match_metrics(new_frames, GOALKEEPERS).items():
+        for team, table in match_metrics(new_frames).items():
             for metric in METRICS:
                 for timestamp, value in zip(table["timestamp"], table[metric]):
                     for length in WINDOWS:
@@ -50,7 +51,7 @@ if __name__ == "__main__":
                   f"60 s of play in {sum(took[-60:]):.1f} s", flush=True)
 
     # The same minutes measured in one go must end with the same averages.
-    recorded = match_metrics(match, GOALKEEPERS)
+    recorded = match_metrics(match)
     same = all(np.isclose(latest[team, metric, length], window_means(recorded[team], [metric], length)[metric].iloc[-1],
                           rtol=0, atol=1e-9, equal_nan=True) for team, metric, length in latest)
 

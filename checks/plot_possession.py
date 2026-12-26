@@ -17,23 +17,20 @@ to the ball, with the passes of the event data on top to compare.
 Figure 2 (day16_possession.png): the whole match. Who has the ball, the share
 of the last 5 minutes, and the width of both teams with and without the ball.
 """
-import os
-
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from prometheus.display import AWAY_COLOR, FIG_DIR, HOME_COLOR, mmss
+from prometheus.display import mmss, number
+from prometheus.drawing import AWAY_COLOR, COLORS, HOME_COLOR, draw_pitch, mark_goals, save
 from prometheus.event_metrics import score_timeline
-from prometheus.metrica_adapter import AWAY_PATH, FPS, GOALKEEPERS, HOME_PATH, load_match
-from prometheus.metrica_events import EVENTS_PATH, load_events
-from prometheus.pitch import draw_pitch
+from prometheus.metrica_adapter import AWAY_PATH, FPS, HOME_PATH, load_match
+from prometheus.metrica_events import EVENTS_PATH, load_events, second_sample
 from prometheus.possession import REACH, nearest_distance, team_in_possession
-from prometheus.schema import BALL
-from prometheus.team_metrics import OPPONENT, match_metrics
+from prometheus.schema import BALL, OPPONENT
+from prometheus.team_metrics import match_metrics
 from prometheus.time_windows import window_means
 
-COLORS = {"home": HOME_COLOR, "away": AWAY_COLOR}
 SCENE = (1, 18 * 60 + 18, 18 * 60 + 50)  # figure 1: period, from second, to second
 FLIES_PAST = 18 * 60 + 34.1              # a home pass passes close to an away player
 
@@ -99,10 +96,10 @@ def print_check(match, events):
     sure = sure_team(events, frames)
     results = {"Sample_Game_1": compare(match, sure), "  without the touch": compare(match, sure, touch=0)}
 
-    paths = [path.replace("Game_1", "Game_2") for path in (HOME_PATH, AWAY_PATH, EVENTS_PATH)]
-    if all(os.path.exists(path) for path in paths):
-        second = load_match(*paths[:2])
-        second_sure = sure_team(load_events(paths[2], second), second.loc[second["team"] == BALL, "frame"])
+    second = second_sample()
+    if second:
+        second, their_events = second
+        second_sure = sure_team(their_events, second.loc[second["team"] == BALL, "frame"])
         results["Sample_Game_2"] = compare(second, second_sure)
         results["  without the touch "] = compare(second, second_sure, touch=0)
     results["Game 1, ball 0.5 m off"] = compare_disturbed(match, sure, off_by=0.5)
@@ -133,7 +130,7 @@ def draw_scene(match, events, owner):
         own = passes[passes["team"] == team]
         pitch.scatter(own["start_x"], own["start_y"], s=190, color=color, edgecolors="black", zorder=4)
     for event in passes.itertuples():
-        pitch.text(event.start_x, event.start_y, event.player_id.replace("Player", ""), color="white", fontsize=8,
+        pitch.text(event.start_x, event.start_y, number(event.player_id), color="white", fontsize=8,
                    fontweight="bold", ha="center", va="center", zorder=5)
     pitch.set_title(f"Period {period}, {mmss(start)} to {mmss(end)}: the path of the ball\n"
                     "colour = the team that has it, numbers = who plays a pass (event data)", fontsize=11)
@@ -193,12 +190,7 @@ def draw_match(tables, owner, goals):
             strip.fill_between(minutes, 0, 1, where=owner[half] == team, color=color, linewidth=0, step="mid")
         strip.set_yticks([])
         strip.set_title(f"Period {period}", loc="right", fontsize=13)
-        for goal in goals[goals["period"] == period].itertuples():
-            for ax in axes[:, col]:
-                ax.axvline(goal.timestamp / 60, color="black", linewidth=1, zorder=3)
-            strip.annotate(f"{goal.home}-{goal.away}", (goal.timestamp / 60, 1), xycoords=("data", "axes fraction"),
-                           xytext=(0, 3 + 12 * (goal.Index % 2)), textcoords="offset points",  # goals can be close
-                           ha="center", color="dimgray", fontsize=11)
+        mark_goals(axes[:, col], goals, period)
 
         minutes, value = clock.loc[full, "timestamp"].iloc[::FPS] / 60, share[full].iloc[::FPS]  # one point per second
         middle.plot(minutes, value, color="black", linewidth=1.2)
@@ -226,19 +218,12 @@ def draw_match(tables, owner, goals):
     return fig
 
 
-def save(fig, name):
-    path = os.path.join(FIG_DIR, name)
-    fig.savefig(path, dpi=110)
-    print("Saved:", path)
-
-
 if __name__ == "__main__":
     print("Loading the match and its events, computing every metric for both teams...", flush=True)
     match = load_match(HOME_PATH, AWAY_PATH)
     events = load_events(EVENTS_PATH, match)
-    tables = match_metrics(match, GOALKEEPERS)
+    tables = match_metrics(match)
     owner = team_in_possession(match)
-    os.makedirs(FIG_DIR, exist_ok=True)
 
     print_check(match, events)
     print()

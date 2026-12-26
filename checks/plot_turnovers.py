@@ -13,26 +13,24 @@ Figure 2 (day18_seconds_after.png): all turnovers of the match laid on top of
 each other. How the width and the back line follow, and what becomes of the lost
 balls second by second.
 """
-import os
-
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from prometheus.display import AWAY_COLOR, FIG_DIR, HOME_COLOR, mmss
+from prometheus.display import mmss
+from prometheus.drawing import COLORS, draw_pitch, save
 from prometheus.event_windows import around, average, change
-from prometheus.metrica_adapter import AWAY_PATH, FPS, GOALKEEPERS, HOME_PATH, load_match
-from prometheus.metrica_events import EVENTS_PATH, load_events
+from prometheus.metrica_adapter import AWAY_PATH, FPS, HOME_PATH, load_match
+from prometheus.metrica_events import EVENTS_PATH, load_events, second_sample
 from prometheus.phases import play_state, turnovers
-from prometheus.pitch import HALF_LENGTH, draw_pitch
+from prometheus.pitch import HALF_LENGTH
 from prometheus.possession import team_in_possession
-from prometheus.schema import BALL, attack_direction, turn
-from prometheus.team_metrics import OPPONENT, match_metrics
+from prometheus.schema import BALL, OPPONENT, TEAMS, attack_direction, turn
+from prometheus.team_metrics import match_metrics
 
-COLORS = {"home": HOME_COLOR, "away": AWAY_COLOR}  # of what comes next, too: the team that has the ball then
 STOPPED_COLOR = "lightgray"
-SIDES = {"wins": "won_by", "loses": "lost_by"}     # what a team does -> the column of turnovers() with its name
-SOON = 5                                           # seconds
+SIDES = {"wins": "won_by", "loses": "lost_by"}  # what a team does -> the column of turnovers() with its name
+SOON = 5                                        # seconds
 ON_THE_BALL = ("pass", "touch", "clearance", "shot", "lost", "recovery")
 
 
@@ -61,7 +59,7 @@ def print_checks(name, match, events, state, tables):
 
     changes = turnovers(match, team_in_possession(match), state)
     rows = {}
-    for team in COLORS:
+    for team in TEAMS:
         for what, side in SIDES.items():
             events_of = changes[changes[side] == team]
             follows = change(around(tables[team], events_of, ["width", "line_height"], 0, 10, events_of["lasts"]))
@@ -90,7 +88,7 @@ def draw_typical(ax, match, tables, events, team, what, moment):
     event = most_typical(tables[team], events, moment)
     frames = [event["frame"], event["frame"] + moment * FPS]
     rows = match[match["frame"].between(*frames) & match["is_visible"]]
-    rows = turn(rows, attack_direction(match, GOALKEEPERS[team]))
+    rows = turn(rows, attack_direction(match, team))
     before, after = (rows[rows["frame"] == frame].set_index("player_id") for frame in frames)
 
     draw_pitch(ax)
@@ -109,7 +107,7 @@ def draw_typical(ax, match, tables, events, team, what, moment):
     # The width at both moments, next to the pitch, measured again from the positions.
     ax.set_xlim(-HALF_LENGTH - 13, HALF_LENGTH + 4)
     for x, moment_rows, label in ((-56.5, before, "0 s"), (-61, after, f"{moment} s")):
-        across = moment_rows.loc[(moment_rows["team"] == team) & (moment_rows.index != GOALKEEPERS[team]), "y"]
+        across = moment_rows.loc[(moment_rows["team"] == team) & ~moment_rows["is_goalkeeper"], "y"]
         width = across.max() - across.min()
         frame = frames[0] if label == "0 s" else frames[1]
         assert np.isclose(width, tables[team].loc[frame, "width"])
@@ -124,7 +122,7 @@ def draw_typical(ax, match, tables, events, team, what, moment):
 def draw_lost_balls(ax, match, changes, team):
     """Where the team loses the ball, attacking to the right, and what comes next."""
     draw_pitch(ax)
-    lost = turn(changes, attack_direction(match, GOALKEEPERS[team]))
+    lost = turn(changes, attack_direction(match, team))
     lost = lost[lost["lost_by"] == team]
     soon, stopped = lost["lasts"] <= SOON, lost["then"] == "stopped"
     kinds = [(f"{OPPONENT[team]} keeps it", ~soon, dict(marker="o", s=60, color=COLORS[OPPONENT[team]])),
@@ -188,25 +186,16 @@ def draw_what_comes_next(ax, changes, team):
     ax.set_title(f"What becomes of the {len(lost)} balls that the {team} team loses?", fontsize=12)
 
 
-def save(fig, name):
-    path = os.path.join(FIG_DIR, name)
-    fig.savefig(path, dpi=110)
-    print("Saved:", path)
-
-
 if __name__ == "__main__":
     print("Loading the match and its events, computing every metric for both teams...", flush=True)
     match = load_match(HOME_PATH, AWAY_PATH)
-    tables, state = match_metrics(match, GOALKEEPERS), play_state(match, GOALKEEPERS)
+    tables, state = match_metrics(match), play_state(match)
     changes = turnovers(match, team_in_possession(match), state)
-    os.makedirs(FIG_DIR, exist_ok=True)
 
     print_checks("Sample_Game_1", match, load_events(EVENTS_PATH, match), state, tables)
-    paths = [path.replace("Game_1", "Game_2") for path in (HOME_PATH, AWAY_PATH, EVENTS_PATH)]
-    if all(os.path.exists(path) for path in paths):
-        second = load_match(*paths[:2])
-        print_checks("Sample_Game_2", second, load_events(paths[2], second), play_state(second, GOALKEEPERS),
-                     match_metrics(second, GOALKEEPERS))
+    second = second_sample()
+    if second:
+        print_checks("Sample_Game_2", *second, play_state(second[0]), match_metrics(second[0]))
     print()
 
     fig, axes = plt.subplots(2, 2, figsize=(16, 12.1), layout="constrained")

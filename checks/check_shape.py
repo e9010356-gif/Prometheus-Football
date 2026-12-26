@@ -8,18 +8,16 @@ metric code were wrong, the drawing and the numbers would not match.
 The away team is drawn for context (hull dashed, centroid).
 In the terminal every home metric is computed a second, independent way.
 """
-import os
-
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import to_rgba
 from matplotlib.patches import Circle, Polygon, Rectangle
 from scipy.spatial import ConvexHull
 
-from prometheus.display import AWAY_COLOR, FIG_DIR, HOME_COLOR, mmss
-from prometheus.metrica_adapter import AWAY_GK, AWAY_PATH, HOME_GK, HOME_PATH, load_match
-from prometheus.pitch import draw_pitch
-from prometheus.schema import BALL, normalize_direction
+from prometheus.display import mmss, number
+from prometheus.drawing import COLORS, draw_pitch, save
+from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_match
+from prometheus.schema import BALL, TEAMS, normalize_direction
 from prometheus.shape import outfield_rows, shape_series
 
 SEED = 10      # any number works; the same number gives the same frames
@@ -32,13 +30,12 @@ def shoelace_area(corners):
     return 0.5 * abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))
 
 
-def draw_players(ax, rows, goalkeeper, color):
+def draw_players(ax, rows, color):
     """One team in one frame: circles, the goalkeeper as a square, shirt numbers."""
-    for _, r in rows.iterrows():
-        marker = "s" if r["player_id"] == goalkeeper else "o"
-        ax.scatter(r["x"], r["y"], s=130, color=color, marker=marker, edgecolors="black", zorder=4)
-        ax.text(r["x"] + 1.2, r["y"] + 1.2, str(r["player_id"]).replace("Player", ""),
-                color="white", fontsize=8, zorder=5)
+    for player in rows.itertuples():
+        ax.scatter(player.x, player.y, s=130, color=color, marker="s" if player.is_goalkeeper else "o",
+                   edgecolors="black", zorder=4)
+        ax.text(player.x + 1.2, player.y + 1.2, number(player.player_id), color="white", fontsize=8, zorder=5)
 
 
 def draw_shape(ax, points, metrics, color, full):
@@ -82,33 +79,31 @@ def check_metrics(points, metrics):
 
 if __name__ == "__main__":
     match = load_match(HOME_PATH, AWAY_PATH)
-    view = normalize_direction(match, HOME_GK)  # home attacks to the right; both teams drawn in this view
-    home_shape = shape_series(view, "home", HOME_GK)
-    away_shape = shape_series(view, "away", AWAY_GK)
+    view = normalize_direction(match, "home")  # home attacks to the right; both teams drawn in this view
+    shapes = {team: shape_series(view, team) for team in TEAMS}
 
     rng = np.random.default_rng(SEED)
-    frames = np.sort(rng.choice(home_shape.index.to_numpy(), size=N_FRAMES, replace=False))
+    frames = np.sort(rng.choice(shapes["home"].index.to_numpy(), size=N_FRAMES, replace=False))
     print("Random frames:", frames.tolist())
 
     fig, axes = plt.subplots(1, N_FRAMES, figsize=(19, 5.6), layout="constrained")
     for ax, frame in zip(axes, frames):
         rows = view[view["frame"] == frame]
-        h = home_shape.loc[frame]
+        h = shapes["home"].loc[frame]
         period, t = int(h["period"]), h["timestamp"]
         print(f"\nFrame {frame} (period {period}, {mmss(t)}), home team:")
 
         draw_pitch(ax)
-        draw_players(ax, rows[rows["team"] == "home"], HOME_GK, HOME_COLOR)
-        draw_players(ax, rows[rows["team"] == "away"], AWAY_GK, AWAY_COLOR)
+        for team in TEAMS:
+            draw_players(ax, rows[rows["team"] == team], COLORS[team])
         ball = rows[(rows["team"] == BALL) & rows["is_visible"]]
         if not ball.empty:
             ax.scatter(ball["x"], ball["y"], s=60, color="white", edgecolors="black", zorder=7)
 
-        home_points = outfield_rows(rows, "home", HOME_GK)[["x", "y"]].to_numpy()
-        away_points = outfield_rows(rows, "away", AWAY_GK)[["x", "y"]].to_numpy()
-        draw_shape(ax, home_points, h, HOME_COLOR, full=True)
-        draw_shape(ax, away_points, away_shape.loc[frame], AWAY_COLOR, full=False)
-        check_metrics(home_points, h)
+        points = {team: outfield_rows(rows, team)[["x", "y"]].to_numpy() for team in TEAMS}
+        for team in TEAMS:
+            draw_shape(ax, points[team], shapes[team].loc[frame], COLORS[team], full=team == "home")
+        check_metrics(points["home"], h)
 
         ax.set_title(f"Period {period}, {mmss(t)} (frame {frame}), ball {'visible' if len(ball) else 'missing'}\n"
                      f"home: hull {h['hull_area']:.0f} m², stretch {h['stretch_index']:.1f} m, "
@@ -118,8 +113,6 @@ if __name__ == "__main__":
     fig.suptitle(f"Home team shape in {N_FRAMES} random frames (seed {SEED}), home attacks to the right\n"
                  "red area = convex hull, X = centroid, dotted circle = stretch index, "
                  "yellow box = depth x width; away hull dashed blue", fontsize=13)
-    os.makedirs(FIG_DIR, exist_ok=True)
-    out_path = os.path.join(FIG_DIR, "day10_shape_check.png")
-    fig.savefig(out_path, dpi=110)
-    print("\nSaved:", out_path)
+    print()
+    save(fig, "day10_shape_check.png")
     plt.show()

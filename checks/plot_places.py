@@ -8,35 +8,33 @@ has to be larger than that before it means anything.
 
 Figure 1 (day20_names_or_places.png): the away team, without the ball. First the simple way, one
 average per name. Then its ten places before and after some of its players change places, although
-nobody comes on.
+nobody comes on. Two of these maps alone are the first picture of the README (day20_before_and_after.png).
 
 Figure 2 (day20_places.png): both teams over the whole match. Where the places are without the ball,
 where they go with it, and who stands on each of them, minute by minute.
 
 Figure 3 (day20_zones.png): in which zones the ball is while a team has it.
 """
-import os
-
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from matplotlib.patches import Rectangle
 from scipy.optimize import linear_sum_assignment
 
-from prometheus.display import AWAY_COLOR, FIG_DIR, HOME_COLOR, mmss
+from prometheus.display import mmss, number
+from prometheus.drawing import COLORS, draw_change, draw_pitch, draw_places, save
 from prometheus.match_context import substitutions
-from prometheus.metrica_adapter import AWAY_PATH, GOALKEEPERS, HOME_PATH, load_match
+from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_match
+from prometheus.metrica_events import second_sample
 from prometheus.phases import phase_tables, play_state
-from prometheus.pitch import HALF_LENGTH, HALF_WIDTH, draw_pitch
+from prometheus.pitch import HALF_LENGTH, HALF_WIDTH
 from prometheus.places import FROM_CENTRE, average_places, find_places, looks, places_moved, settle
 from prometheus.possession import team_in_possession
-from prometheus.schema import BALL, normalize_direction
-from prometheus.shape import FRONT_LINE
+from prometheus.schema import BALL, TEAMS, normalize_direction
 from prometheus.team_metrics import match_metrics
 from prometheus.time_windows import PHASE_COVERAGE
 from prometheus.zones import LANE_EDGES, LANES, THIRD_EDGES, THIRDS, zone_shares
 
-COLORS = {"home": HOME_COLOR, "away": AWAY_COLOR}
 PHASES = ("without", "with")
 STARTS = 8      # other starting points
 MINUTES = 10    # the normal ups and downs: from ten minutes to the next ten
@@ -52,20 +50,14 @@ STORY = {"home": {"Player7": "#257de0", "Player12": "#f47230"},
          "away": {"Player17": "#257de0", "Player18": "#f47230", "Player20": "#00b894", "Player22": "#f2a600"}}
 
 
-def number(player):
-    """The number on the shirt: Player12 -> 12."""
-    return player.replace("Player", "").strip()
-
-
 def all_looks(match):
     """{(team, phase): rows of looks()} for one match, and {team: the ball while this team has it}."""
-    owner, state = team_in_possession(match), play_state(match, GOALKEEPERS)
-    phases = phase_tables(match_metrics(match, GOALKEEPERS), owner, state)
+    phases = phase_tables(match_metrics(match), team_in_possession(match), play_state(match))
     rows, ball = {}, {}
-    for team, goalkeeper in GOALKEEPERS.items():
-        view = normalize_direction(match, goalkeeper)
+    for team in TEAMS:
+        view = normalize_direction(match, team)
         for phase in PHASES:
-            rows[team, phase] = looks(view, phases[team][phase], team, goalkeeper)
+            rows[team, phase] = looks(view, phases[team][phase], team)
         has_it = phases[team]["with"]["ball_depth"].dropna().index
         ball[team] = view[view["team"] == BALL].set_index("frame").loc[has_it]
     return rows, ball
@@ -140,32 +132,28 @@ def print_checks(name, rows):
 
 # ---------------------------------------------------------------- figure 1
 
-def draw_places(ax, spots, team, moved=(), arrows=(), ghosts=()):
-    """The players at their average places, with their numbers.
+def the_stages(rows):
+    """Who stands where at the three STAGES: the rows of find_places() with a column `stage`.
 
-    spots:  a table with x and y, one row per player (index = his name)
-    moved:  players who stand somewhere else now (yellow), arrows: (from, to) for each of them
-    ghosts: players who are hardly ever at their average (dashed)
+    All three start from one common map, so place 3 is the same place in all of them.
     """
-    draw_pitch(ax)
-    for player, (x, y) in spots[["x", "y"]].iterrows():
-        same = spots.index[np.hypot(spots["x"] - x, spots["y"] - y) < 2]  # nearly the same point: one label for both
-        if player in ghosts:
-            ax.scatter(x, y, s=430, facecolors="none", edgecolors="white", linewidths=2, linestyle="--", zorder=5)
-        else:
-            ax.scatter(x, y, s=430, color="gold" if player in moved else COLORS[team], edgecolors="black", zorder=5)
-        if len(same) == 1:
-            ax.text(x, y, number(player), ha="center", va="center_baseline", fontsize=14, fontweight="bold",
-                    color="white" if player in ghosts else "black", zorder=6)
-        elif player == same[0]:
-            ax.text(x + 2.2, y, " and ".join(map(number, same)), va="center", fontsize=14, color="white", zorder=6)
-    for start, end in arrows:
-        ax.scatter(*start, s=35, color="white", zorder=3)
-        ax.annotate("", xy=end, xytext=start, zorder=4,
-                    arrowprops=dict(arrowstyle="-|>", color="white", linewidth=2, shrinkA=0, shrinkB=12))
-    ax.set_xlim(-41, 21)
-    ax.set_ylim(-26, 26)
-    ax.set(xticks=[], yticks=[], xlabel="", ylabel="")
+    stage = pd.Series("", index=rows.index)
+    for name, (period, begin, end) in STAGES.items():
+        stage[(rows["period"] == period) & rows["timestamp"].between(begin, end)] = name
+    counts, stage = rows[stage != ""], stage[stage != ""]
+    return find_places(counts, stage).assign(stage=stage)
+
+
+def draw_before_and_after(rows):
+    """The picture for the README: the ten places of the away team until 40:03, and from there to half-time."""
+    stands = the_stages(rows)
+    fig, axes = plt.subplots(1, 2, figsize=(16, 7.8), layout="constrained")
+    for ax, stage, title in zip(axes, ("before", "short"), ("Until 40:03", "From 40:31 to half-time")):
+        draw_change(ax, stands, "stage", "before", stage, "away")
+        ax.set_title(title, fontsize=18)
+    fig.suptitle("Nobody comes on, but the team changes its shape\n"
+                 "yellow = stands on another place than before, arrow = from his old place", fontsize=17)
+    return fig
 
 
 def draw_names_or_places(rows):
@@ -183,25 +171,13 @@ def draw_names_or_places(rows):
     axes[0, 0].set_title(f"The simple way: one average per name, first half\n17 is within {NEAR} m of his average "
                          f"{there['Player17']:.0%} of the time, 18 only {there['Player18']:.0%}", fontsize=13)
 
-    # The ten places. All three stages start from one common map, so place 3 is the same place in all of them.
-    stage = pd.Series("", index=rows.index)
-    for name, (period, begin, end) in STAGES.items():
-        stage[(rows["period"] == period) & rows["timestamp"].between(begin, end)] = name
-    counts, stage = rows[stage != ""], stage[stage != ""]
-    average = average_places(find_places(counts, stage).assign(stage=stage), ["stage"])
+    # The ten places.
+    stands = the_stages(rows)
+    average = average_places(stands, ["stage"])
     titles = {"before": "The ten places until {end}", "short": "From {begin} to half-time",
               "after": "After half-time, until the first substitution at {end}"}
-    old = average.loc["before"]
     for ax, (name, (_, begin, end)) in zip(axes.flat[1:], STAGES.items()):
-        now, moved, arrows = average.loc[name], [], []
-        centre = (now[["x", "y"]].to_numpy() - now[FROM_CENTRE].to_numpy()).mean(axis=0)
-        for place, spot in now.iterrows():
-            was = old.index[old["player_id"] == spot["player_id"]][0]
-            forwards = min(was, place) > len(now) - FRONT_LINE  # the two swap sides all the time: no news
-            if was != place and not forwards:
-                moved.append(spot["player_id"])
-                arrows.append((old.loc[was, FROM_CENTRE].to_numpy(dtype=float) + centre, (spot["x"], spot["y"])))
-        draw_places(ax, now.set_index("player_id"), "away", moved, arrows)
+        moved, _ = draw_change(ax, stands, "stage", "before", name, "away")
         title = titles[name].format(begin=mmss(begin), end=mmss(end))
         if name != "before":
             title += (f"\n{len(moved)} players stand on another place; the places themselves are "
@@ -327,24 +303,18 @@ def draw_zones(ax, ball, team):
     ax.set_title(f"The {team} team, attacking to the right", fontsize=13)
 
 
-def save(fig, name):
-    path = os.path.join(FIG_DIR, name)
-    fig.savefig(path, dpi=110)
-    print("Saved:", path)
-
-
 if __name__ == "__main__":
     print("Loading the match, computing every metric for both teams...", flush=True)
     match = load_match(HOME_PATH, AWAY_PATH)
     rows, ball = all_looks(match)
-    os.makedirs(FIG_DIR, exist_ok=True)
 
     print_checks("Sample_Game_1", rows)
-    paths = [path.replace("Game_1", "Game_2") for path in (HOME_PATH, AWAY_PATH)]
-    if all(os.path.exists(path) for path in paths):
-        print_checks("Sample_Game_2", all_looks(load_match(*paths))[0])
+    second = second_sample()
+    if second:
+        print_checks("Sample_Game_2", all_looks(second[0])[0])
     print()
 
+    save(draw_before_and_after(rows["away", "without"]), "day20_before_and_after.png")
     save(draw_names_or_places(rows["away", "without"]), "day20_names_or_places.png")
     save(draw_teams(match, rows), "day20_places.png")
 
