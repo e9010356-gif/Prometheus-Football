@@ -26,8 +26,8 @@ The numbers, the pictures and the doubts: **[docs/findings.md](docs/findings.md)
 1. **Read** the positions of all players and the ball, 25 times per second, into one common format. The rest does not care where they came from.
 2. **Sort the moments.** Who has the ball, and is the game on? Worked out from the positions alone; the event data agrees 97% and 99% of the time.
 3. **Measure** both teams in every moment, with and without the ball: width, depth, compactness, back line, goalkeeper, pressure on the ball, and the ten places of the team with whoever stands there.
-4. **Compare** the last minutes with what is normal. Most ups and downs mean nothing, and the system has to know how large those are.
-5. *Next:* learn the **normal profile** of a team, find the moment in which it **leaves it for good**, and write a **report** with the evidence.
+4. **Learn what is normal** for each team from the first 15 minutes of a half, and how far the last minutes may be from it. Most ups and downs mean nothing, and the system has to know how large those are.
+5. *Next:* give the distance from the normal a **score**, find the moment in which a team **leaves it for good**, and write a **report** with the evidence.
 
 It is made to run during a match: played as if it were live, a recording gives the same numbers, at most 8 s later. Every rule in detail: **[docs/how-it-works.md](docs/how-it-works.md)**
 
@@ -42,12 +42,12 @@ It is made to run during a match: played as if it were live, a recording gives t
 
 | version | input | |
 |---|---|---|
-| **V0** | open tracking and event data: the core engine | **now: week 3 of 6 done** |
+| **V0** | open tracking and event data: the core engine | **now: week 4 of 6** |
 | V1 | video of a fixed wide-angle tactical camera | planned |
 | V2 | phone camera, for lower leagues and academies | planned |
 | V3 | TV broadcast, wide shots only | planned |
 
-Done in V0: reading, sorting, measuring, comparing. Next: normal profile for each half and phase → deviation score → change detection (CUSUM, EWMA, `ruptures`) → evidence report.
+Done in V0: reading, sorting, measuring, comparing, and the normal profile of each half with and without the ball. Next: deviation score → change detection (CUSUM, EWMA, `ruptures`) → evidence report.
 
 ## Quick start
 
@@ -65,12 +65,12 @@ curl -L --create-dirs -o data/raw/Sample_Game_1_RawTrackingData_Home_Team.csv ht
 curl -L --create-dirs -o data/raw/Sample_Game_1_RawTrackingData_Away_Team.csv https://raw.githubusercontent.com/metrica-sports/sample-data/master/data/Sample_Game_1/Sample_Game_1_RawTrackingData_Away_Team.csv
 curl -L --create-dirs -o data/raw/Sample_Game_1_RawEventsData.csv https://raw.githubusercontent.com/metrica-sports/sample-data/master/data/Sample_Game_1/Sample_Game_1_RawEventsData.csv
 
-python main.py                  # the whole pipeline: load, check, measure, compare, count
+python main.py                  # the whole pipeline: load, check, measure, compare, learn, count
 python -m pytest                # automatic tests
 python checks/plot_places.py    # figures, for example the one above
 ```
 
-Run everything from the project folder. In Windows PowerShell, type `curl.exe` instead of `curl`. Figures are saved to `figures/`.
+Run everything from the project folder. In Windows PowerShell, type `curl.exe` instead of `curl`. Figures are saved to `figures/`, and what is normal for each team to `profiles/`.
 
 ## What is where
 

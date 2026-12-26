@@ -8,6 +8,7 @@ From the positions of all players and the ball, 25 times per second, to numbers 
 - [What happens around the game](#what-happens-around-the-game)
 - [Where the players stand, and who](#where-the-players-stand-and-who)
 - [The last minutes, recorded or live](#the-last-minutes-recorded-or-live)
+- [What is normal, and how far is far](#what-is-normal-and-how-far-is-far)
 
 What came out of all this so far is in [findings.md](findings.md).
 
@@ -120,3 +121,20 @@ To compare two halves, or the minutes before and after a goal, both start from o
 One frame is only a snapshot. So every metric is also there as an average of the last 1, 3 and 5 minutes. These windows only look back and never cross half-time, so a live match gives the same numbers as a recording, and with too little data there is no answer. `noise_floor()` measures how much such an average moves in normal play: a change has to be larger than that, or last long enough, before it means anything (see [What is normal, and what is not](findings.md#what-is-normal-and-what-is-not)).
 
 There is no Python loop over frames. All 145,006 frames of the sample match, both teams, take a few seconds, and played second by second as if it were live, the measuring is about 40 times faster than the match.
+
+## What is normal, and how far is far
+
+To see that a team has changed, one has to know how it usually plays. So the system learns a *normal* for each team, with and without the ball: the average of every metric, and the ten places with whoever stands there. Three rules:
+
+- **Every half has its own normal, from its first 15 minutes.** With fewer minutes it is less certain, and more make it no better. After that it stays as it is: a normal that goes on learning would follow a slow change, and nobody would ever notice one.
+- **The second half remembers the first one.** The whole first half counts like 4 minutes of play with the ball, and 4 minutes without it. So the second half knows from its first minute what is normal, and its own play takes over little by little. After 5 minutes this normal is 0.5 away from the rest of the half, the first half alone 0.6, and those 5 minutes alone 1.1 (both matches; 1 = the usual distance of one minute of play, see below). Who stands on the places changes at once, because a new name is not a matter of luck.
+- **The minutes that are judged are never a part of the normal.** For an average of the last 5 minutes it ends 5 minutes ago.
+
+**How far is far?** No two attacks are the same, so an average is never exactly normal. One spell with the ball says little about the next one, so it is like throwing a dice: the average of many throws is nearer to the truth than that of a few. Four times as much play behind the averages halves their distance from the normal. How large it is for one minute of play was measured in the two sample matches. All four teams say nearly the same (a single half is off by about 15%), so this is one table for all teams, `MINUTE_NOISE`. The **normal range** is twice that distance. It is wide when little play is behind an average and becomes narrower with more of it.
+
+If nothing ever changed, about 95% of all averages would be within the normal range. For the last 5 minutes it is 93% in both sample matches (92 to 95% for the last 1, 3 and 10 minutes), and nothing changes when each match takes its noise from the other one. If every half had to find out from its own first 15 minutes how much it strays, it would only be 85% (second match: 90%): up to twice as many false alarms.
+
+![Three metrics of the away team without the ball, with their normal ranges](images/day22_normal_range.png)
+*The away team without the ball: the average of the last 5 minutes, and what is normal for it. Its width stays normal nearly all the time. Its back line leaves the range once for longer, from 36:46 to 40:45 of the first half: that is the time in which the home team completes 41 passes and the away team 2. Its pressure on the ball leaves the range 12 minutes after the 3–1 and is outside for two thirds of the time that is left.*
+
+What both halves have taught is saved in `profiles/` (the [format](code.md#the-common-data-format)). The second half can begin with this file, for example after a restart of the program at half-time, and later matches of the same team can begin with it, too.

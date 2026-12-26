@@ -54,6 +54,16 @@ Every input adapter (Metrica now; camera, phone and broadcast video later) produ
 
 In the sample match all 1,664 events with a position start exactly where the tracking data has that player in that frame (to within 0.62 m; Metrica rounds event positions to a hundredth of the pitch).
 
+**What is normal** comes out of a match as one JSON file, `profiles/<match>.json`, with one entry per team, phase (`with` or `without` the ball) and period:
+
+| field | meaning |
+|---|---|
+| `seconds` | how much open play it is learned from |
+| `average` | the average of every metric, in the units of [What it measures](how-it-works.md#what-it-measures) |
+| `places` | the ten places: `ahead` and `left` of the centre of the team in meters, the player who stands there most, and his `share` of the time |
+
+`null` = no answer. `version` gets a new number when a metric changes its meaning, and a file of another version is refused.
+
 ## The files
 
 `main.py` runs the whole pipeline. Everything it uses is in the engine:
@@ -73,7 +83,8 @@ In the sample match all 1,664 events with a position start exactly where the tra
 | `match_context.py` | Goals, cards, substitutions, long stoppages and half-time in one list, and the score in every frame |
 | `places.py` | The ten average places of a team, from the positions and not from the names, who stands on each of them, how far they move from one part of the match to another, and which players change places |
 | `zones.py` | Thirds and lanes of the pitch, and how the ball or the players are spread over them |
-| `time_windows.py` | Averages of the last 1, 3 and 5 minutes (recorded or live) and the normal ups and downs of each metric |
+| `time_windows.py` | Averages of the last 1, 3 and 5 minutes (recorded or live), how much play is behind them, and the normal ups and downs of each metric |
+| `normal_profile.py` | What is normal for a team in each half, with and without the ball: learned from its first minutes and from the half before, how far an average may be from it, and the file in which it is saved |
 | `pitch.py`, `display.py` | The size of the pitch and its markings; a time and a shirt number as text |
 | `drawing.py` | What the figures share: colours, the pitch, maps of the places, whole-match panels. Only the scripts in `checks/` need it |
 
@@ -92,6 +103,7 @@ In the sample match all 1,664 events with a position start exactly where the tra
 | `plot_turnovers.py` | How often the turnovers agree with the event data, typical ones on the pitch, where the ball is lost, and the seconds after it |
 | `plot_context.py` | Whether the list of what happens around the game is right, the whole match with that list, and every substitution on the pitch |
 | `plot_places.py` | Whether the places are stable and how far they move in normal play, the change of the away team, the places of both teams with and without the ball, who stands on them, and the zones |
+| `plot_normal.py` | How often the averages are within their normal range, how long a half should learn, whether the noise is the same in both matches, three metrics with their normal ranges, and the normal places on the pitch |
 | `noise_floor.py` | How much every metric moves in normal play, over all moments and with and without the ball, for each window length |
 | `play_live.py` | Plays the recorded match as if it were live, second by second, and times it |
 
@@ -101,4 +113,4 @@ In the sample match all 1,664 events with a position start exactly where the tra
 
 `tests/` holds the automatic tests: small hand-made examples whose answers can be worked out on paper, and the real match (skipped when the data is not downloaded). Every script in `checks/` draws or prints a comparison with something that does not know about the rule it checks: the event data, or a second calculation.
 
-`plot_goalkeeper.py`, `plot_possession.py`, `plot_phases.py`, `plot_turnovers.py`, `plot_context.py` and `plot_places.py` also test the second match when the same three files of `Sample_Game_2` are in `data/raw/`.
+`plot_goalkeeper.py`, `plot_possession.py`, `plot_phases.py`, `plot_turnovers.py`, `plot_context.py`, `plot_places.py` and `plot_normal.py` also test the second match when the same three files of `Sample_Game_2` are in `data/raw/`.
