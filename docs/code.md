@@ -1,0 +1,104 @@
+# The code
+
+- [The common data format](#the-common-data-format): what a new data source has to deliver
+- [The files](#the-files): what is where
+- [Checking](#checking): how the numbers are tested
+
+## The common data format
+
+Every input adapter (Metrica now; camera, phone and broadcast video later) produces the same two tables. The engine reads only these, so it does not depend on where the data came from.
+
+**Positions**, one row per object per frame:
+
+| column | meaning |
+|---|---|
+| `period` | 1 or 2 |
+| `frame` | frame number (Metrica: 25 per second) |
+| `timestamp` | seconds since the start of the period |
+| `team` | `home`, `away` or `ball` |
+| `player_id` | e.g. `Player11`; the ball is `ball` |
+| `is_goalkeeper` | `True` for a goalkeeper. A source that does not tell (Metrica) can ask `goalkeeper.find_goalkeepers()`, which looks who stands behind all the others |
+| `x`, `y` | meters, origin at the centre spot, x to the right (−52.5 … 52.5), y up (−34 … 34) |
+| `confidence` | 0 … 1; for now 1.0 for every Metrica position, although a few of them are filled in (see [About the data](findings.md#about-the-data)) |
+| `is_visible` | `False` when the position is unknown |
+
+- A player who is not on the pitch has no row. A missing ball keeps its row with `is_visible = False`. Gaps are never filled with the team's usual positions, because that would hide exactly the changes the system is looking for.
+- For analysis, `normalize_direction()` rotates the periods in which the chosen team attacks to the left by 180°: (x, y) → (−x, −y). A rotation keeps the team's left and right flanks; flipping only x would swap them.
+
+![Average positions per half, raw and normalized](images/day7_direction_check.png)
+*Average positions per half. Top: raw data, the teams change sides at half-time. Bottom: home team's view, home attacks to the right in both halves and every player stays on his flank (correlation of players' average y between halves: −0.89 raw, +0.89 normalized).*
+
+**Events**, one row per event, with the frames, the clock and the coordinates of the positions:
+
+| column | meaning |
+|---|---|
+| `period` | 1 or 2 |
+| `type`, `outcome` | what happened and how it ended (next table) |
+| `team`, `player_id`, `receiver_id` | who did it, and the teammate who got the ball |
+| `frame`, `timestamp`, `start_x`, `start_y` | the start |
+| `end_frame`, `end_timestamp`, `end_x`, `end_y` | the end: when and where the ball arrives |
+
+| type | meaning | outcomes |
+|---|---|---|
+| `pass` | the player had the ball and played it | `complete`, `incomplete`, `out` |
+| `touch` | first contact in a duel or while cutting out a pass | the same |
+| `clearance` | kicked away from danger, meant for nobody | the same |
+| `lost` | gone without a kick | `tackled`, `stopped` |
+| `shot` | an attempt on goal | `goal`, `saved`, `blocked`, `off_target` |
+| `own_goal` | `team` is the player's own team | `goal` |
+| `recovery` | the team wins the ball | `interception`, `tackle`, `save`, `block`, `loose_ball` |
+| `duel` | two players fight for the ball | `won`, `lost`, `even` |
+| `fouled` | the player is fouled | `free_kick` |
+| `restart` | the ball comes back into play | `kick_off`, `throw_in`, `free_kick`, `corner`, `penalty` |
+| `card` | the referee shows a card | `yellow`, `red` |
+
+In the sample match all 1,664 events with a position start exactly where the tracking data has that player in that frame (to within 0.62 m; Metrica rounds event positions to a hundredth of the pitch).
+
+## The files
+
+`main.py` runs the whole pipeline. Everything it uses is in the engine:
+
+| `src/prometheus/` | what it does |
+|---|---|
+| `metrica_adapter.py` | Metrica tracking CSV → meters, per-period clock, common data format |
+| `metrica_events.py` | Metrica event CSV → common event format; decides what counts as a pass |
+| `schema.py` | Common data formats for positions and events: columns, checks, attack direction, direction normalization |
+| `shape.py` | Team shape in every frame: depth, width, centre, stretch index, hull area, back line and the gaps between the lines |
+| `goalkeeper.py` | Who the goalkeepers are, and the goalkeeper in every frame: distance to his goal, to his goal line and to his last defender |
+| `team_metrics.py` | All metrics of both teams in one table per team, plus the gap from the back line to the opponents' centre, the place of the ball and the pressure on it |
+| `event_metrics.py` | Passes, pass accuracy, shots, goals and the score from the events, per half and frame by frame, and pressing (PPDA) |
+| `possession.py` | Which team has the ball in every frame, from the positions alone |
+| `phases.py` | Open play, set pieces and stoppages from the positions alone, every metric with and without the ball, the balls won, and every moment in which the ball changes hands |
+| `event_windows.py` | The seconds around an event: cuts the same window out of the metrics around every event, and averages them |
+| `match_context.py` | Goals, cards, substitutions, long stoppages and half-time in one list, and the score in every frame |
+| `places.py` | The ten average places of a team, from the positions and not from the names, who stands on each of them, how far they move from one part of the match to another, and which players change places |
+| `zones.py` | Thirds and lanes of the pitch, and how the ball or the players are spread over them |
+| `time_windows.py` | Averages of the last 1, 3 and 5 minutes (recorded or live) and the normal ups and downs of each metric |
+| `pitch.py`, `display.py` | The size of the pitch and its markings; a time and a shirt number as text |
+| `drawing.py` | What the figures share: colours, the pitch, maps of the places, whole-match panels. Only the scripts in `checks/` need it |
+
+| `checks/` | figures and tables for checking the engine by eye |
+|---|---|
+| `check_direction.py` | Average positions per half, raw vs. normalized |
+| `check_shape.py` | Shape metrics drawn on the pitch in three random frames, with an independent second calculation |
+| `check_lines.py` | The three lines drawn on the pitch in the same frames, with an independent second calculation |
+| `plot_compactness.py` | Block height, flank, stretch index and hull area over the whole match |
+| `plot_lines.py` | Back line height and the gaps between the lines over the whole match |
+| `plot_goalkeeper.py` | How clear it is who the goalkeepers are, and the goalkeeper and his last defender over the whole match |
+| `plot_windows.py` | 1-, 3- and 5-minute windows, and the gap to the opponents on the pitch |
+| `plot_events.py` | Events drawn over the tracked ball, all shots, and passes next to the back line over the whole match |
+| `plot_possession.py` | How often the possession rule agrees with the event data, the rule in one picture, and possession over the whole match |
+| `plot_phases.py` | How often the labels agree with the event data, a set piece, the balls won and the pressing on the pitch, and both phases over the whole match |
+| `plot_turnovers.py` | How often the turnovers agree with the event data, typical ones on the pitch, where the ball is lost, and the seconds after it |
+| `plot_context.py` | Whether the list of what happens around the game is right, the whole match with that list, and every substitution on the pitch |
+| `plot_places.py` | Whether the places are stable and how far they move in normal play, the change of the away team, the places of both teams with and without the ball, who stands on them, and the zones |
+| `noise_floor.py` | How much every metric moves in normal play, over all moments and with and without the ball, for each window length |
+| `play_live.py` | Plays the recorded match as if it were live, second by second, and times it |
+
+`first_days/` keeps the scripts of the first week, written on the original wide Metrica table. `first_days/metrics.py` still serves as an independent check of the goalkeeper metrics.
+
+## Checking
+
+`tests/` holds the automatic tests: small hand-made examples whose answers can be worked out on paper, and the real match (skipped when the data is not downloaded). Every script in `checks/` draws or prints a comparison with something that does not know about the rule it checks: the event data, or a second calculation.
+
+`plot_goalkeeper.py`, `plot_possession.py`, `plot_phases.py`, `plot_turnovers.py`, `plot_context.py` and `plot_places.py` also test the second match when the same three files of `Sample_Game_2` are in `data/raw/`.
