@@ -12,10 +12,11 @@ last 1, 3 or 5 minutes? The rules, so that it also works in a live match:
     the time each, so there a tenth of the window is enough: 30 s in 5 minutes
 
 What is in here:
-  window_means()  the averages for a whole recorded match in one go
-  LiveWindow      the same average, fed frame by frame like a live match
-  noise_floor()   how much the averages move in normal play; a change has
-                  to be larger than this before it can mean anything
+  window_means()    the averages for a whole recorded match in one go
+  window_seconds()  how much play is behind each of them
+  LiveWindow        the same average, fed frame by frame like a live match
+  noise_floor()     how much the averages move in normal play; a change has
+                    to be larger than this before it can mean anything
 """
 import math
 from collections import deque
@@ -34,16 +35,24 @@ def frames_in(table, minutes):
     return round(minutes * 60 / seconds_per_frame)
 
 
-def window_means(table, columns, minutes, coverage=MIN_COVERAGE):
-    """Average of each column over the last `minutes`, at every frame of the match."""
-    needed = round(coverage * frames_in(table, minutes))
-    halves = []
+def windows(table, columns, minutes, needed):
+    """The last `minutes` at every frame, one half after the other: its frames, and its windows (pandas rolling)."""
     for _, half in table.groupby("period"):  # each half on its own: no window crosses half-time
         # Whole milliseconds, so that window edges are exact (0.1 + 0.2 != 0.3 with floats).
         clock = pd.to_timedelta((half["timestamp"] * 1000).round(), unit="ms")
-        rolling = half[columns].set_axis(clock).rolling(pd.Timedelta(minutes=minutes), min_periods=needed)
-        halves.append(rolling.mean().set_axis(half.index))
-    return pd.concat(halves)
+        yield half.index, half[columns].set_axis(clock).rolling(pd.Timedelta(minutes=minutes), min_periods=needed)
+
+
+def window_means(table, columns, minutes, coverage=MIN_COVERAGE):
+    """Average of each column over the last `minutes`, at every frame of the match."""
+    needed = round(coverage * frames_in(table, minutes))
+    return pd.concat([window.mean().set_axis(frames) for frames, window in windows(table, columns, minutes, needed)])
+
+
+def window_seconds(table, minutes):
+    """How many seconds of the last `minutes` count, at every frame. In a table of phases.py: seconds of that phase."""
+    counts = pd.concat([window.count().set_axis(frames) for frames, window in windows(table, "n_players", minutes, 0)])
+    return counts / frames_in(table, 1 / 60)
 
 
 class LiveWindow:

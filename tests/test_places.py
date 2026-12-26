@@ -186,6 +186,10 @@ def test_a_change_is_not_hidden_when_the_players_roam():
     common = places_moved(average_places(find_places(rows).assign(part=part), ["part"]), 1, 2).mean()
     assert abs(own - truth) < 0.5
     assert common < truth - 0.7
+    # The same when the first part is known already and the second one begins with its places.
+    known = average_places(find_places(rows[part == 1]))
+    way = average_places(find_places(rows[part == 2], known=known))[["ahead", "left"]] - known[["ahead", "left"]]
+    assert abs(np.hypot(way["ahead"], way["left"]).mean() - truth) < 0.5
 
 
 def test_the_same_place_keeps_its_number_in_every_part():
@@ -200,6 +204,21 @@ def test_the_same_place_keeps_its_number_in_every_part():
     assert (average.loc[2, "x"] - average.loc[2, "ahead"] == 10).all()  # where it is on the pitch
     assert average.loc[1, "player_id"].tolist() == NAMES
     assert average.loc[2, "player_id"].tolist() == after
+
+
+def test_the_search_can_begin_with_places_that_are_known():
+    known = average_places(find_places(the_looks((60, SPOTS, NAMES))))
+    # Later the deepest places change their order and the players rotate: every place keeps its number.
+    turned, after = SPOTS + np.array([(1, 0), (-1, 0)] + [(0, 0)] * 8), swapped(("h1", "h5"), ("h5", "h9"))
+    rows = the_looks((40, turned, after))
+    average = average_places(find_places(rows, known=known))
+    assert spots_of(average).tolist() == turned.tolist() and average["player_id"].tolist() == after
+    assert spots_of(average_places(find_places(rows)))[0].tolist() == [-13, -5]  # alone it would begin to count anew
+    # Nine places cannot come from ten, and neither can places without an answer.
+    nine = average_places(find_places(the_looks((40, SPOTS[:9], NAMES[:9])), known=known))
+    assert nine["player_id"].tolist() == NAMES[:9]
+    unknown = known.assign(ahead=np.nan, left=np.nan)
+    assert average_places(find_places(rows, known=unknown))["ahead"].is_monotonic_increasing
 
 
 def before_and_after(names, after=SPOTS):

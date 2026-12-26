@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from prometheus.time_windows import MIN_COVERAGE, LiveWindow, frames_in, noise_floor, window_means
+from prometheus.time_windows import MIN_COVERAGE, LiveWindow, frames_in, noise_floor, window_means, window_seconds
 
 
 def two_halves(values, minutes=8, fps=25):
@@ -56,6 +56,17 @@ def test_live_gives_the_same_averages_with_holes_in_the_data(minutes, fps):
     table = table[rng.random(len(table)) > 0.1]            # and frames that are not there at all
     assert np.allclose(play_live(table, minutes), window_means(table, ["a"], minutes)["a"],
                        rtol=0, atol=1e-9, equal_nan=True)
+
+
+def test_how_much_play_is_behind_a_window():
+    table = two_halves(lambda seconds, period: np.ones_like(seconds))
+    clock = table["timestamp"]
+    plays = ((clock % 60 > 45) | (clock % 60 == 0)) & (clock <= 240)  # the last quarter of the first four minutes
+    table["n_players"] = np.where(plays, 10.0, np.nan)
+    seconds = window_seconds(table, 3)
+    for period in (1, 2):                                             # the second half begins to count from 0
+        at = seconds[table["period"] == period].set_axis(clock[table["period"] == period])
+        assert at[[45.0, 50.0, 60.0, 120.0, 180.0, 230.0, 300.0, 420.0]].tolist() == [0, 5, 15, 30, 45, 45, 30, 0]
 
 
 def test_noise_floor_of_known_series():

@@ -79,23 +79,29 @@ def settle(rows, places):
     return places, place
 
 
-def find_places(rows, parts=None):
+def find_places(rows, parts=None, known=None):
     """The rows of looks() with a new column `place`: 1 is the deepest place of the team, the last one the highest.
 
     parts: one value per row, for example rows["period"], to compare the parts place by place. Then the
     numbers come from one map of all rows, and from there every part settles on a map of its own. With the
     common map alone a change would stay hidden: a player who leaves his place is given to the next one,
     and all the places seem to stay where they are.
+
+    known: places from before, for example average_places() of the first half. Then the search begins with
+    them, and every place keeps its number. After a red card the team has fewer places: they are found anew.
     """
     if rows.empty:
         return rows.assign(place=pd.Series(dtype="int64"))
-    # The first map: the averages of the names that are there most of the time.
     players = (rows["frame"] == rows["frame"].iloc[0]).sum()
-    names = rows["player_id"].value_counts().sort_index().sort_values(ascending=False, kind="stable").index[:players]
-    start = rows.groupby("player_id")[FROM_CENTRE].mean().loc[names]
-    places, place = settle(rows, start.reset_index(drop=True))
-    order = places["ahead"].rank(method="first").astype(int)
-    places, place = places.set_axis(order).sort_index(), place.map(order)
+    if known is not None and len(known.dropna(subset=FROM_CENTRE)) == players:
+        places, place = settle(rows, known)
+    else:
+        # The first map: the averages of the names that are there most of the time.
+        names = rows["player_id"].value_counts().sort_index().sort_values(ascending=False, kind="stable")
+        start = rows.groupby("player_id")[FROM_CENTRE].mean().loc[names.index[:players]]
+        places, place = settle(rows, start.reset_index(drop=True))
+        order = places["ahead"].rank(method="first").astype(int)
+        places, place = places.set_axis(order).sort_index(), place.map(order)
 
     if parts is not None:
         place = pd.concat([settle(part, places)[1] for _, part in rows.groupby(np.asarray(parts))]).sort_index()
