@@ -9,6 +9,7 @@ From the positions of all players and the ball, 25 times per second, to numbers 
 - [Where the players stand, and who](#where-the-players-stand-and-who)
 - [The last minutes, recorded or live](#the-last-minutes-recorded-or-live)
 - [What is normal, and how far is far](#what-is-normal-and-how-far-is-far)
+- [One score: how far from normal](#one-score-how-far-from-normal)
 
 What came out of all this so far is in [findings.md](findings.md).
 
@@ -127,7 +128,7 @@ There is no Python loop over frames. All 145,006 frames of the sample match, bot
 To see that a team has changed, one has to know how it usually plays. So the system learns a *normal* for each team, with and without the ball: the average of every metric, and the ten places with whoever stands there. Three rules:
 
 - **Every half has its own normal, from its first 15 minutes.** With fewer minutes it is less certain, and more make it no better. After that it stays as it is: a normal that goes on learning would follow a slow change, and nobody would ever notice one.
-- **The second half remembers the first one.** The whole first half counts like 4 minutes of play with the ball, and 4 minutes without it. So the second half knows from its first minute what is normal, and its own play takes over little by little. After 5 minutes this normal is 0.5 away from the rest of the half, the first half alone 0.6, and those 5 minutes alone 1.1 (both matches; 1 = the usual distance of one minute of play, see below). Who stands on the places changes at once, because a new name is not a matter of luck.
+- **The second half remembers the first one.** The whole first half counts like 4 minutes of play with the ball, and 4 minutes without it. So the second half knows from its first minute what is normal, and its own play takes over little by little. After 5 minutes this normal is 0.5 away from the rest of the half, the first half alone 0.6, and those 5 minutes alone 1.1 (both matches; 1 = the usual distance of one minute of play, see below). Who stands on the places changes at once, because a new name is not a matter of luck. What the team has clearly changed at half-time is not remembered (see [below](#one-score-how-far-from-normal)).
 - **The minutes that are judged are never a part of the normal.** For an average of the last 5 minutes it ends 5 minutes ago.
 
 **How far is far?** No two attacks are the same, so an average is never exactly normal. One spell with the ball says little about the next one, so it is like throwing a dice: the average of many throws is nearer to the truth than that of a few. Four times as much play behind the averages halves their distance from the normal. How large it is for one minute of play was measured in the two sample matches. All four teams say nearly the same (a single half is off by about 15%), so this is one table for all teams, `MINUTE_NOISE`. The **normal range** is twice that distance. It is wide when little play is behind an average and becomes narrower with more of it.
@@ -138,3 +139,20 @@ If nothing ever changed, about 95% of all averages would be within the normal ra
 *The away team without the ball: the average of the last 5 minutes, and what is normal for it. Its width stays normal nearly all the time. Its back line leaves the range once for longer, from 36:46 to 40:45 of the first half: that is the time in which the home team completes 41 passes and the away team 2. Its pressure on the ball leaves the range 12 minutes after the 3–1 and is outside for two thirds of the time that is left.*
 
 What both halves have taught is saved in `profiles/` (the [format](code.md#the-common-data-format)). The second half can begin with this file, for example after a restart of the program at half-time, and later matches of the same team can begin with it, too.
+
+## One score: how far from normal
+
+"Does the team still play as usual?" needs one answer, not fourteen. So once per minute the last 5 minutes are compared with the normal, metric by metric and place by place, and the **deviation score** is the largest of these distances. **1 is the edge**: when nothing has changed, 19 of 20 moments are below it. The score comes with its reason, for example "the ten places, 5.6 m away" or "nearest player to the ball, 7.6 instead of 5.2 m".
+
+![Both teams in the same minutes: all distances from the normal, and the ten places on the pitch](images/day23_score.png)
+*Minutes 40 to 45 of the first half, without the ball. Top: the home team plays as usual. Bottom: the away team does not. All of its 13 metrics are normal, but its ten places are 5.6 m from the normal ones on average.*
+
+- **The largest distance, not the average.** The back line, the centre of the team, the goalkeeper and the ball go up and down the pitch together. An average would count that four times, the largest distance counts it once. And a team that changes one thing only would hide behind everything that stays normal: in the picture above, the average of all distances is only at 0.7 of its own edge.
+- **The edge is farther out than the normal range.** The normal range (2 usual distances) is made for one metric. Whoever looks at 13 metrics and the places at the same time finds a metric outside in about every third moment, although nothing has changed. So for the score a metric has to be 3 usual distances away.
+- **It was measured where nothing can have changed.** `shuffled()` takes a real match and shuffles its spells with the ball like a pack of cards. The team plays the same attacks, only in another order, and whatever has changed during the match is gone. There the score is above 1 in 4.5% of the moments (second sample match: 4.1%). Both limits come from these two matches; more matches will show how well they hold.
+- **The ten places count once, too.** Each of them is compared with how far it usually strays. The back four stand more still than the others, and even after a whole half two maps of the same team are still about 1.5 m apart.
+- **When there is an answer.** In the first half from 20:00 on: it learns for 15 minutes, and the minutes that are judged must not be among them. In the second half from 5:00 on, because the first half is remembered. With less than 30 s of play in the last 5 minutes there is no answer. A live match gives the same scores.
+
+**After half-time** the whole second half is compared with the whole first one in the same way. It is done twice, the second time only with the minutes in which the team is ahead (or level, or behind, whatever both halves have most of), because a team that is ahead may play in another way. And when the second half has learned its own normal, after 15 minutes, it compares that with the first half: what is beyond the edge is no longer mixed. A normal halfway between the old and the new is one that the team never plays. In the two sample matches nothing is that far apart so early. The change at 40:03 of the first half (see [Who stands where](findings.md#who-stands-where)) would have been: its first seven minutes give 1.3 without the ball and 1.2 with it.
+
+**A score above 1 is not yet a change.** It says that these minutes were not normal. That also happens when nothing has changed, and often for some minutes in a row, because the windows overlap. Whether it lasts is the next question.

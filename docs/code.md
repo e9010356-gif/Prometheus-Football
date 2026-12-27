@@ -84,7 +84,9 @@ In the sample match all 1,664 events with a position start exactly where the tra
 | `places.py` | The ten average places of a team, from the positions and not from the names, who stands on each of them, how far they move from one part of the match to another, and which players change places |
 | `zones.py` | Thirds and lanes of the pitch, and how the ball or the players are spread over them |
 | `time_windows.py` | Averages of the last 1, 3 and 5 minutes (recorded or live), how much play is behind them, and the normal ups and downs of each metric |
-| `normal_profile.py` | What is normal for a team in each half, with and without the ball: learned from its first minutes and from the half before, how far an average may be from it, and the file in which it is saved |
+| `normal_profile.py` | What is normal for a team in each half, with and without the ball: learned from its first minutes and from the half before, how far an average may be from it, how far any part of a match is from it, and the file in which it is saved |
+| `deviation.py` | The deviation score: how far the last minutes are from the normal at every moment, and because of what; what is different after half-time |
+| `shuffle.py` | A match in which nothing changes: the same spells with the ball in another order, to count false alarms |
 | `pitch.py`, `display.py` | The size of the pitch and its markings; a time and a shirt number as text |
 | `drawing.py` | What the figures share: colours, the pitch, maps of the places, whole-match panels. Only the scripts in `checks/` need it |
 
@@ -104,6 +106,7 @@ In the sample match all 1,664 events with a position start exactly where the tra
 | `plot_context.py` | Whether the list of what happens around the game is right, the whole match with that list, and every substitution on the pitch |
 | `plot_places.py` | Whether the places are stable and how far they move in normal play, the change of the away team, the places of both teams with and without the ball, who stands on them, and the zones |
 | `plot_normal.py` | How often the averages are within their normal range, how long a half should learn, whether the noise is the same in both matches, three metrics with their normal ranges, and the normal places on the pitch |
+| `plot_deviation.py` | How often the score is above 1 when nothing has changed (shuffled matches) and in the real match, one moment as usual and one that is not, and the second half against the first one |
 | `noise_floor.py` | How much every metric moves in normal play, over all moments and with and without the ball, for each window length |
 | `play_live.py` | Plays the recorded match as if it were live, second by second, and times it |
 
@@ -113,4 +116,4 @@ In the sample match all 1,664 events with a position start exactly where the tra
 
 `tests/` holds the automatic tests: small hand-made examples whose answers can be worked out on paper, and the real match (skipped when the data is not downloaded). Every script in `checks/` draws or prints a comparison with something that does not know about the rule it checks: the event data, or a second calculation.
 
-`plot_goalkeeper.py`, `plot_possession.py`, `plot_phases.py`, `plot_turnovers.py`, `plot_context.py`, `plot_places.py` and `plot_normal.py` also test the second match when the same three files of `Sample_Game_2` are in `data/raw/`.
+`plot_goalkeeper.py`, `plot_possession.py`, `plot_phases.py`, `plot_turnovers.py`, `plot_context.py`, `plot_places.py`, `plot_normal.py` and `plot_deviation.py` also test the second match when the same three files of `Sample_Game_2` are in `data/raw/`.

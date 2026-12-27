@@ -42,6 +42,13 @@ With the ball it is about 11 m wider than without it. One average over the whole
 
 One back line seemed to drop by 6 m. Without the stoppages, 45% of the match, 2 m of it are left.
 
+### After half-time, one team is not the same any more
+
+The home team plays as before. The away team is farther from the ball, its places have moved, and four of its players have swapped them, although nobody has come on.
+
+![Every metric in both halves, and the away team after half-time](docs/images/day23_half_time.png)
+*Left: every metric in the first and in the second half. The darker, the farther apart; bold = more than the usual ups and downs. Right: the away team without the ball after half-time. Yellow = stands on another place than in the first half.*
+
 ## How it works
 
 1. **Read** the positions of all players and the ball, 25 times per second, into one common format. The rest does not care where they came from.
@@ -60,7 +67,12 @@ One back line seemed to drop by 6 m. Without the stoppages, 45% of the match, 2 
    ![Three metrics of the away team without the ball, with what is normal for it](docs/images/day22_normal_range.png)
    *The away team without the ball: the last 5 minutes (blue) and its normal range (grey). The width stays normal nearly all the time. The back line leaves the range shortly before 40:00 of the first half, the pressure on the ball after the 3–1.*
 
-5. *Next:* give the distance from the normal a **score**, find the moment in which a team **leaves it for good**, and write a **report** with the evidence.
+5. **Score** the distance: does the team still play as usual? 1 is the edge. When nothing has changed, 19 of 20 moments are below it. Measured with shuffled matches, in which nothing can have changed.
+
+   ![Both teams in the same minutes: one as usual, one not](docs/images/day23_score.png)
+   *The same five minutes, without the ball. The home team (red) plays as usual, the away team (blue) does not: all its metrics are normal, but its ten places have moved.*
+
+6. *Next:* find the moment in which a team **leaves its normal for good**, and write a **report** with the evidence.
 
 It is made to run during a match: played as if it were live, a recording gives the same numbers, at most 8 s later. Every rule in detail: **[docs/how-it-works.md](docs/how-it-works.md)**
 
@@ -80,7 +92,7 @@ It is made to run during a match: played as if it were live, a recording gives t
 | V2 | phone camera, for lower leagues and academies | planned |
 | V3 | TV broadcast, wide shots only | planned |
 
-Done in V0: reading, sorting, measuring, comparing, and the normal profile of each half with and without the ball. Next: deviation score → change detection (CUSUM, EWMA, `ruptures`) → evidence report.
+Done in V0: reading, sorting, measuring, comparing, the normal profile of each half with and without the ball, and the deviation score. Next: change detection (CUSUM, EWMA, `ruptures`) → evidence report.
 
 ## Quick start
 
@@ -98,7 +110,7 @@ curl -L --create-dirs -o data/raw/Sample_Game_1_RawTrackingData_Home_Team.csv ht
 curl -L --create-dirs -o data/raw/Sample_Game_1_RawTrackingData_Away_Team.csv https://raw.githubusercontent.com/metrica-sports/sample-data/master/data/Sample_Game_1/Sample_Game_1_RawTrackingData_Away_Team.csv
 curl -L --create-dirs -o data/raw/Sample_Game_1_RawEventsData.csv https://raw.githubusercontent.com/metrica-sports/sample-data/master/data/Sample_Game_1/Sample_Game_1_RawEventsData.csv
 
-python main.py                  # the whole pipeline: load, check, measure, compare, learn, count
+python main.py                  # the whole pipeline: load, check, measure, compare, learn, score, count
 python -m pytest                # automatic tests
 python checks/plot_places.py    # figures, for example the first one above
 ```
