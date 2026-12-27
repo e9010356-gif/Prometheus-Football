@@ -7,6 +7,7 @@ and without the ball: the average of every metric, and the ten places with whoev
      went on learning, it would follow a slow change, and nobody would ever notice one.
   2. The second half does not begin with nothing. It remembers the whole first half, which counts like REMEMBERED
      seconds of its own play: in the first minutes that is nearly all there is, after START minutes about half.
+     Only what the team has changed at half-time is not remembered any more (Day 23).
   3. The minutes that are judged are never a part of the normal. For an average of the last 5 minutes, the normal
      ends 5 minutes ago.
 
@@ -16,10 +17,14 @@ less play is behind it, the more. In the two sample matches all four teams stray
 
   learn()             the normal of one team in one phase, from any part of a match
   mix()               the normal of a half that has begun: its own play so far, and what is remembered
-  match_normals()     both for a whole match: the normal of every half, and what is remembered of it
+  normal_of_half()    both for the first minutes of a half; it also sees what has changed at half-time
+  match_normals()     the normal of every half of a match, and what is remembered of it
   normal_over_time()  the normal of every metric at every moment, as a live match would know it
   usual_distance()    how far an average usually is from the normal when nothing has changed
   minute_noise()      where the numbers in MINUTE_NOISE come from
+  places_apart()      how far each of the ten places is from where it normally is
+  usual_stray()       how far it usually is when nothing has changed
+  compare()           how far one part of a match is from the normal: every metric and the places, 1 = the edge
   save_normals(), load_normals()  a JSON file: the second half and later matches can begin with it
 """
 import json
@@ -30,11 +35,12 @@ import numpy as np
 import pandas as pd
 
 from prometheus.places import ENOUGH, FROM_CENTRE, average_places, find_places
-from prometheus.time_windows import frames_in
+from prometheus.shape import BACK_LINE
+from prometheus.time_windows import between, frames_in
 
 START = 15         # minutes: with fewer the normal is less certain, and more make it no better
 REMEMBERED = 240   # seconds of play: with 180 to 300 the rest of the second half is known best
-RANGE = 2          # the normal range: this many times the usual distance. About 19 of 20 averages are within it
+RANGE = 2          # the normal range of a metric: this many usual distances. About 19 of 20 averages are within it
 VERSION = 1        # of the saved file: a new number when a metric gets another meaning
 
 # How far the average of one minute of play usually is from the normal (root mean square), measured by
@@ -52,6 +58,16 @@ MINUTE_NOISE = {
         "gk_depth": 2.4, "ball_depth": 8.1, "ball_distance": 0.84},
 }
 METRICS = list(MINUTE_NOISE["with"])
+# The same for one of the ten places, in meters: (the back four, everybody else). Defenders stand more still.
+# And with ever more play the distance does not go to zero: two halves of the same team are never quite the same map.
+PLACE_NOISE = {"with": (2.6, 3.6), "without": (1.5, 2.7)}
+PLACE_FLOOR = 1.5  # meters
+
+# The normal range is made for one metric. Whoever looks at 13 metrics and the places at the same time finds one of
+# them outside in every third moment, although nothing has changed. With these limits it is again 1 moment in 20 for
+# all of them together. Both come from matches whose spells were shuffled like cards (checks/plot_deviation.py).
+LIMIT = 3          # usual distances of a metric
+PLACE_LIMIT = 1.9  # the same for the ten places together
 OF_A_PLACE = [*FROM_CENTRE, "player_id", "share"]
 
 
@@ -61,6 +77,7 @@ class Normal:
     seconds: float                      # how much play it is learned from
     average: pd.Series                  # one value per metric
     places: pd.DataFrame | None = None  # one row per place: ahead, left, player_id, share (from average_places)
+    changed: tuple = ()                 # what is not the same any more as in the half before (from normal_of_half)
 
 
 def learn(table, rows=None, known=None):
@@ -74,7 +91,8 @@ def learn(table, rows=None, known=None):
     if rows is not None:
         stands = find_places(rows, known=None if known is None else known.places)
         places = average_places(stands)[OF_A_PLACE]
-    return Normal(table["n_players"].count() / frames_in(table, 1 / 60), table[METRICS].mean(), places)
+    seconds = table["n_players"].count() / frames_in(table, 1 / 60) if len(table) > 1 else 0.0
+    return Normal(seconds, table[METRICS].mean(), places)
 
 
 def own_share(seconds, before):
@@ -82,28 +100,52 @@ def own_share(seconds, before):
     return seconds / np.maximum(seconds + min(before.seconds, REMEMBERED), 1e-9)
 
 
-def mix(before, own):
+def mix(before, own, changed=()):
     """The normal of a half that has begun: its own play so far, and the half before for what is still missing.
 
-    own: from learn() with known=before. As soon as there is enough of it, it also says who stands on the places:
-    a new name is not a matter of luck.
+    own:     from learn() with known=before. As soon as there is enough of it, it also says who stands on the
+             places: a new name is not a matter of luck.
+    changed: what the team does in another way than in the half before (metrics, "places"). That is not mixed:
+             half of the old and half of the new would be a normal that the team never plays.
     """
     share = own_share(own.seconds, before)
     average = (share * own.average + (1 - share) * before.average).fillna(own.average).fillna(before.average)
+    anew = [metric for metric in METRICS if metric in changed]
+    average[anew] = own.average[anew]
     if own.places is None or own.places["share"].isna().all():
         places = before.places
     else:
         places = own.places.copy()
-        if places.index.equals(before.places.dropna().index):  # not after a red card: then there are fewer places
+        # After a red card there are fewer places, and place 3 is not the same one any more.
+        same_places = before.places is not None and places.index.equals(before.places.dropna().index)
+        if same_places and "places" not in changed:
             places[FROM_CENTRE] = share * places[FROM_CENTRE] + (1 - share) * before.places[FROM_CENTRE]
-    return Normal(own.seconds + min(before.seconds, REMEMBERED), average, places)
+    # What begins anew is less certain. To be on the safe side the whole normal counts as if it all began anew.
+    seconds = own.seconds + (0 if len(changed) else min(before.seconds, REMEMBERED))
+    return Normal(seconds, average, places, tuple(changed))
+
+
+def normal_of_half(half, rows, before, phase, until=START):
+    """The normal of a half as it is known after minute `until`, at most START: after that it stays as it is.
+
+    half, rows: the metric table and the players (looks) of this half
+    before:     the Normal that is remembered, or None
+    """
+    own = learn(between(half, 0, until), between(rows, 0, until), before)
+    if before is None:
+        return own
+    if until < START or half["timestamp"].iloc[-1] < 60 * START:  # not yet, or the match is still going on
+        return mix(before, own)
+    # Now the half knows itself. What is too far from the half before was changed at half-time: forget that.
+    distance = compare(own, before, phase).abs()
+    return mix(before, own, distance.index[distance > 1])
 
 
 def match_normals(phases, seen):
     """The normal of both teams in a whole match, twice, each time as {(team, phase, period): Normal}.
 
-    The first one is what counts in each half: its first START minutes, in the second half mixed with the first
-    half. The second one is learned from whole halves: that is what the next half and later matches remember.
+    The first one is what counts in each half after its first START minutes (normal_of_half). The second one is
+    learned from whole halves: that is what the next half and later matches remember.
 
     phases: from phase_tables(), seen: the rows of looks() for the same tables, {(team, phase): rows}
     """
@@ -112,8 +154,7 @@ def match_normals(phases, seen):
         before = None
         for period, half in phases[team][phase].groupby("period"):
             rows = players[players["period"] == period]
-            start = learn(half[half["timestamp"] <= 60 * START], rows[rows["timestamp"] <= 60 * START], before)
-            counts[team, phase, period] = start if before is None else mix(before, start)
+            counts[team, phase, period] = normal_of_half(half, rows, before, phase)
             before = remembered[team, phase, period] = learn(half, rows, before)
     return counts, remembered
 
@@ -125,7 +166,8 @@ def normal_over_time(table, minutes, before=None):
     before: a Normal to begin with, for example the first half when the table only has the second one
 
     The column `seconds` says how much play the normal is worth. With less than ENOUGH seconds there is no answer.
-    Like the windows this only looks back, so a live match gives the same numbers.
+    Like the windows this only looks back, so a live match gives the same numbers. It only knows the metrics, and
+    always mixes them with the half before, also after a change at half-time.
     """
     halves = []
     for _, half in table.groupby("period"):
@@ -152,6 +194,15 @@ def normal_over_time(table, minutes, before=None):
     return pd.concat(halves)
 
 
+def uncertainty(seconds, learned_from):
+    """How far an average usually is from the normal, compared with one minute of play against a normal known for sure.
+
+    Four times as much play behind both halves the distance, as with the average of many throws of a dice.
+    """
+    with np.errstate(divide="ignore"):  # no play at all: infinitely far
+        return np.sqrt(np.divide(60, seconds) + np.divide(60, learned_from))
+
+
 def usual_distance(phase, seconds, learned_from):
     """How far an average usually is from the normal when nothing has changed (root mean square), for every metric.
 
@@ -159,11 +210,9 @@ def usual_distance(phase, seconds, learned_from):
     seconds:      how much play is behind the average (for the windows: window_seconds)
     learned_from: how much play is behind the normal
     With one number each the result is a Series, with a column of them a table with one row for each.
-
-    Four times as much play behind both halves the distance, as with the average of many throws of a dice. RANGE
-    times this distance is the normal range.
+    RANGE times this distance is the normal range.
     """
-    longer = np.sqrt(60 / seconds + 60 / learned_from)
+    longer = uncertainty(seconds, learned_from)
     if np.ndim(longer) == 0:
         return longer * pd.Series(MINUTE_NOISE[phase])
     return pd.DataFrame({metric: noise * longer for metric, noise in MINUTE_NOISE[phase].items()})
@@ -184,6 +233,45 @@ def minute_noise(table):
     pull = (values - values.mean()).groupby(spell).sum() / per_second  # meters x seconds, one row per spell
     seconds, spells = len(values) / per_second, len(pull)
     return np.sqrt((pull ** 2).sum() / seconds / 60 * spells / (spells - 1))
+
+
+def places_apart(now, normal):
+    """How far each of the ten places is from where it normally is, in meters. now, normal: from learn() or mix().
+
+    Empty when one of the two does not know its places, or when they are not the same ones: after a red card.
+    """
+    if now.places is None or normal.places is None:
+        return pd.Series(dtype=float)
+    one, other = (known.places[FROM_CENTRE].dropna().astype(float) for known in (now, normal))
+    if not one.index.equals(other.index):
+        return pd.Series(dtype=float)
+    return np.hypot(one["ahead"] - other["ahead"], one["left"] - other["left"])
+
+
+def usual_stray(places, phase, seconds, learned_from):
+    """How far a place usually is from the normal one when nothing has changed, in meters (root mean square).
+
+    places: their numbers, 1 is the deepest one. The rest as in usual_distance().
+    """
+    noise = np.where(np.asarray(places) <= BACK_LINE, *PLACE_NOISE[phase])
+    return np.hypot(noise * uncertainty(seconds, learned_from), PLACE_FLOOR)
+
+
+def compare(now, normal, phase):
+    """How far is one part of a match from the normal? One value per metric, and one for the ten places ("places").
+
+    now, normal: from learn() or mix(): the last minutes and the first ones, or two halves
+    phase:       "with" or "without"
+
+    1 is the edge: a metric is LIMIT usual distances away, or the places PLACE_LIMIT. When nothing has changed, all
+    values together are nearer than that in 19 of 20 moments. A minus says that a metric is smaller than normal. The
+    value of the places has no sign: it is the distance of all ten, each measured against how far it usually strays.
+    """
+    distance = (now.average - normal.average) / usual_distance(phase, now.seconds, normal.seconds) / LIMIT
+    far = places_apart(now, normal)
+    usually = usual_stray(far.index, phase, now.seconds, normal.seconds)
+    distance["places"] = np.sqrt(((far / usually) ** 2).mean()) / PLACE_LIMIT
+    return distance
 
 
 # ---------------------------------------------------------------- the file

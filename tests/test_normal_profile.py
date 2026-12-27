@@ -1,57 +1,17 @@
-"""What is normal: on small hand-made halves whose averages can be worked out on paper.
-
-In every table all metrics have the same value, so one of them ("width") stands for all. Five frames per second.
-"""
+"""What is normal: on small hand-made halves (hand_made.py)."""
 import json
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from prometheus.normal_profile import (METRICS, MINUTE_NOISE, REMEMBERED, START, Normal, learn, load_normals,
-                                       match_normals, minute_noise, mix, normal_over_time, save_normals, usual_distance)
+from hand_made import FPS, NAMES, SPOTS, a_normal, a_table, a_team, players, swapped
+from prometheus.normal_profile import (LIMIT, METRICS, MINUTE_NOISE, PLACE_FLOOR, PLACE_LIMIT, REMEMBERED, START,
+                                       Normal, compare, learn, load_normals, match_normals, minute_noise, mix,
+                                       normal_of_half, normal_over_time, places_apart, save_normals, usual_distance,
+                                       usual_stray)
 from prometheus.places import ENOUGH
 from prometheus.time_windows import window_seconds
-
-FPS = 5
-SPOTS = np.array([(-13, 5), (-12, -5), (-11, 15), (-10, -15), (-1, 5), (0, -5), (1, 15), (2, -15), (21, 8), (23, -8)],
-                 dtype=float)
-NAMES = [f"h{number}" for number in range(1, 11)]
-
-
-def a_table(*halves, fps=FPS):
-    """The metric table of one phase. Each half is a list of (seconds, value): so long all metrics have this value.
-
-    None instead of a value: the other phase, or the game is stopped. A function: the value at every second.
-    """
-    rows = []
-    for period, parts in enumerate(halves, start=1):
-        frame = 0
-        for seconds, value in parts:
-            for _ in range(round(seconds * fps)):
-                frame += 1
-                now = value(frame / fps) if callable(value) else value
-                rows.append((period, frame / fps, np.nan if now is None else 10, np.nan if now is None else now))
-    table = pd.DataFrame(rows, columns=["period", "timestamp", "n_players", "value"], dtype=float,
-                         index=range(1, len(rows) + 1))
-    return table[["period", "timestamp", "n_players"]].assign(**{metric: table["value"] for metric in METRICS})
-
-
-def players(seconds, spots=SPOTS, names=NAMES, period=1, begin=0):
-    """The rows of looks() for a team that does not move: player number i of the names stands on spot i."""
-    return pd.DataFrame([(period, 100_000 * period + begin + second, begin + second, name, *spot, *spot)
-                         for second in range(1, seconds + 1) for name, spot in zip(names, spots)],
-                        columns=["period", "frame", "timestamp", "player_id", "x", "y", "ahead", "left"])
-
-
-def a_normal(seconds, value, spots=SPOTS, names=NAMES):
-    """A Normal with this value in all metrics, and with ten places."""
-    return learn(a_table([(seconds, value)]), players(max(seconds, ENOUGH), spots, names))
-
-
-def swapped(a, b):
-    """The names after two players have changed places."""
-    return [{a: b, b: a}.get(name, name) for name in NAMES]
 
 
 # ---------------------------------------------------------------- learn
@@ -79,6 +39,14 @@ def test_known_places_keep_their_numbers():
     second = learn(a_table([(60, 40)]), players(60, turned, swapped("h1", "h9")), known=first)
     assert second.places[["ahead", "left"]].to_numpy().tolist() == turned.tolist()
     assert second.places.loc[[1, 9], "player_id"].tolist() == ["h9", "h1"]
+
+
+@pytest.mark.filterwarnings("error")
+def test_nothing_has_been_played_yet():
+    table, rows = a_team([(60, 40)])
+    normal = learn(table[:0], rows[:0])
+    assert normal.seconds == 0 and normal.average.isna().all() and normal.places.empty
+    assert learn(table[:1]).seconds == 0                             # one frame does not say how long a frame lasts
 
 
 # ---------------------------------------------------------------- mix
@@ -138,6 +106,17 @@ def test_places_are_mixed_and_names_are_new():
     assert first.places.loc[3, "left"] == own.places.loc[3, "left"] - 8 == 15  # the two halves themselves stay
 
 
+def test_what_has_changed_is_not_mixed():
+    wide = SPOTS + np.array([(0, 0)] * 2 + [(0, 8), (0, -8)] + [(0, 0)] * 6)
+    first, own = a_normal(600, 40), learn(a_table([(240, 50)]), players(240, wide))
+    normal = mix(first, own, changed=["places", "width"])
+    assert normal.average[["width", "depth"]].tolist() == [50, 45]   # the depth is still half of each
+    assert normal.places[["ahead", "left"]].to_numpy().tolist() == wide.tolist()
+    assert normal.seconds == 240                                     # and all of it is as uncertain as the new part
+    assert set(normal.changed) == {"places", "width"}
+    assert mix(first, own).places.loc[3, "left"] == 19 and mix(first, own).changed == ()
+
+
 def test_too_few_seconds_say_nothing_about_places():
     first = a_normal(600, 40)
     own = learn(a_table([(ENOUGH - 1, 50)]), players(ENOUGH - 1, names=swapped("h3", "h7")), known=first)
@@ -153,6 +132,48 @@ def test_after_a_red_card_the_team_has_nine_places():
     assert normal.places["player_id"].tolist() == NAMES[1:]
     assert normal.places[["ahead", "left"]].to_numpy().tolist() == SPOTS[1:].tolist()   # place 1 is another one now
     assert normal.average["width"] == 45
+
+
+# ---------------------------------------------------------------- the normal of a half that goes on
+
+DROPPED = SPOTS + np.array([(0, 0)] * 4 + [(-8, 0)] * 4 + [(0, 0)] * 2)  # the midfield 8 m nearer to the back line
+
+
+def test_a_half_knows_more_and_more():
+    first, (table, rows) = a_normal(600, 40), a_team([(80, 40.1), (2000, 40.2)])
+    after = {until: normal_of_half(table, rows, first, "without", until) for until in (0, 80 / 60, 10, START)}
+    assert [normal.seconds for normal in after.values()] == [240, 320, 840, 1140]
+    own = (80 * 40.1 + 820 * 40.2) / 900
+    assert [normal.average["width"] for normal in after.values()] == pytest.approx(
+        [40, (80 * 40.1 + 240 * 40) / 320, (80 * 40.1 + 520 * 40.2 + 240 * 40) / 840, (900 * own + 240 * 40) / 1140])
+    alone = normal_of_half(table, rows, None, "without")
+    assert (alone.seconds, alone.average["width"]) == (900, pytest.approx(own))
+
+
+def test_a_change_at_half_time_is_not_mixed():
+    first, (table, rows) = a_normal(600, 40), a_team([(1200, 40, DROPPED)])
+    early, later = (normal_of_half(table, rows, first, "without", until) for until in (START - 1, START))
+    assert early.changed == () and later.changed == ("places",)      # only then does the half know itself
+    assert early.places.loc[5, "ahead"] == pytest.approx(-1 - 8 * 840 / 1080)
+    assert later.places.loc[5, "ahead"] == -9
+    assert (early.seconds, later.seconds) == (840 + 240, 900)
+    # A live match at 14:00 does not know yet either.
+    table, rows = a_team([(840, 40, DROPPED)])
+    assert normal_of_half(table, rows, first, "without").changed == ()
+    # Two meters are no change: teams stray that much.
+    table, rows = a_team([(1200, 40, SPOTS + (DROPPED - SPOTS) / 4)])
+    assert normal_of_half(table, rows, first, "without").changed == ()
+
+
+def test_a_whole_match_with_a_change_at_half_time():
+    # The midfield drops, and the metrics by 0.8 m: that is much for the pressure and nothing for the others.
+    table, rows = a_team([(1200, 40)], [(1200, 39.2, DROPPED)])
+    counts, remembered = match_normals({"home": {"with": table}}, {("home", "with"): rows})
+    second = counts["home", "with", 2]
+    assert set(second.changed) == {"places", "ball_distance"}
+    assert second.average["ball_distance"] == pytest.approx(39.2)
+    assert second.average["width"] == pytest.approx((900 * 39.2 + 240 * 40) / 1140)
+    assert remembered["home", "with", 2].changed == () and remembered["home", "with", 2].seconds == 1200
 
 
 # ---------------------------------------------------------------- the normal at every moment
@@ -225,15 +246,16 @@ def test_against_a_slow_second_calculation(fps, minutes):
 
 
 def test_a_whole_match_in_one_go():
-    table = a_table([(300, 40), (900, 46)], [(300, 50), (900, 60)])
+    table = a_table([(300, 40), (900, 46)], [(300, 40.5), (900, 46.2)])
     turned = SPOTS + np.array([(2, 0), (-1, 0)] + [(0, 0)] * 8)          # places 1 and 2 change their order
     seen = {("home", "with"): pd.concat([players(1200), players(1200, turned, swapped("h3", "h7"), period=2)])}
     counts, remembered = match_normals({"home": {"with": table}}, seen)
     first, whole = (300 * 40 + 600 * 46) / 900, (300 * 40 + 900 * 46) / 1200
     assert counts["home", "with", 1].average["width"] == pytest.approx(first)
     assert remembered["home", "with", 1].average["width"] == pytest.approx(whole)
-    second = (900 * (300 * 50 + 600 * 60) / 900 + 240 * whole) / 1140   # 15 minutes of its own, 4 remembered
+    second = (300 * 40.5 + 600 * 46.2 + 240 * whole) / 1140              # 15 minutes of its own, 4 remembered
     assert counts["home", "with", 2].average["width"] == pytest.approx(second)
+    assert counts["home", "with", 2].changed == ()                       # 0.2 m less than before is no change
     assert counts["home", "with", 2].places["player_id"].tolist() == swapped("h3", "h7")
     assert remembered["home", "with", 2].places["ahead"].tolist() == turned[:, 0].tolist()
     assert at(table, 1, 20)["width"] == pytest.approx(first) and at(table, 2, 20)["width"] == pytest.approx(second)
@@ -277,6 +299,51 @@ def test_the_noise_says_how_far_averages_are_apart():
     assert np.sqrt(((minutes - 40) ** 2).mean()) == pytest.approx(noise, rel=0.05)
 
 
+# ---------------------------------------------------------------- compare: 1 is the edge
+
+def test_the_places_stray_less_with_more_play_but_never_not_at_all():
+    assert usual_stray([1, 4, 5, 10], "with", 60, np.inf) == pytest.approx(np.hypot([2.6, 2.6, 3.6, 3.6], 1.5))
+    assert usual_stray([1, 4, 5, 10], "without", 240, np.inf) == pytest.approx(np.hypot([.75, .75, 1.35, 1.35], 1.5))
+    assert usual_stray([1, 10], "with", np.inf, np.inf).tolist() == [PLACE_FLOOR, PLACE_FLOOR]
+
+
+def test_the_edge_of_a_metric():
+    # Two minutes against two minutes are as uncertain as one minute against a normal known for sure.
+    normal, now = a_normal(120, 40), a_normal(120, 40 - 0.5 * LIMIT * MINUTE_NOISE["with"]["width"])
+    distance = compare(now, normal, "with")
+    assert distance["width"] == pytest.approx(-0.5)                  # a minus: less than normal
+    assert distance["ball_distance"] == pytest.approx(-0.5 * 3.8 / 0.44)
+    assert distance["places"] == 0 and distance.index.tolist() == [*METRICS, "places"]
+    assert compare(a_normal(480, now.average["width"]), a_normal(480, 40), "with")["width"] == pytest.approx(-1)
+
+
+def test_the_edge_of_the_places():
+    normal, spots = a_normal(120, 40), SPOTS.copy()
+    spots[:4, 1] += PLACE_LIMIT * np.hypot(1.5, 1.5)                 # the back four and the others at their own edge
+    spots[4:, 1] += PLACE_LIMIT * np.hypot(2.7, 1.5)
+    now = learn(a_table([(120, 40)]), players(120, spots), known=normal)
+    assert compare(now, normal, "without")["places"] == pytest.approx(1)
+    assert places_apart(now, normal).tolist() == pytest.approx([4.03] * 4 + [5.87] * 6, abs=0.005)
+    now = learn(a_table([(120, 40)]), players(120, SPOTS + (spots - SPOTS) / 2), known=normal)
+    assert compare(now, normal, "without")["places"] == pytest.approx(0.5)
+
+
+def test_no_answer_for_the_places():
+    normal, nine = a_normal(240, 40), learn(a_table([(240, 50)]), players(240, SPOTS[1:], NAMES[1:]))
+    too_short = learn(a_table([(60, 50)]), players(ENOUGH - 1), known=normal)
+    for now in (nine, too_short, learn(a_table([(240, 50)]))):       # a red card, too little play, nobody asked
+        distance = compare(now, normal, "with")
+        assert np.isnan(distance["places"]) and distance["width"] > 0
+        assert places_apart(now, normal).empty
+    assert compare(nine, learn(a_table([(240, 50)]), players(240, SPOTS[1:], NAMES[1:])), "with")["places"] == 0
+
+
+@pytest.mark.filterwarnings("error")
+def test_nothing_to_compare_with():
+    never = learn(a_table([(600, None)]), players(0))
+    assert compare(a_normal(60, 40), never, "with").isna().all() and compare(never, never, "with").isna().all()
+
+
 # ---------------------------------------------------------------- the file
 
 def test_what_is_saved_comes_back(tmp_path):
@@ -317,5 +384,7 @@ def test_a_file_of_another_version_is_refused(tmp_path):
 
 
 def test_a_normal_without_places_can_be_mixed():
-    normal = mix(Normal(600, a_normal(60, 40).average), learn(a_table([(240, 50)])))
+    metrics_only = Normal(600, a_normal(60, 40).average)
+    normal = mix(metrics_only, learn(a_table([(240, 50)])))
     assert normal.average["width"] == 45 and normal.places is None
+    assert mix(metrics_only, a_normal(240, 50)).places["player_id"].tolist() == NAMES

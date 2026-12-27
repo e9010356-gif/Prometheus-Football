@@ -112,6 +112,14 @@ def test_every_place_gets_one_player_so_that_the_whole_team_fits():
     assert give_places(rows, places).tolist() == [1, 2, 2, 1]
 
 
+def test_two_small_ways_are_better_than_one_long_one():
+    # h2 stands exactly on place 1. But then h1 would have to go 4 m to place 2, and long ways count more: 4 x 4 = 16.
+    # The other way round it is 1.4 m and 3.2 m: 2 + 10 = 12.
+    rows = pd.DataFrame({"player_id": ["h1", "h2"], "ahead": [0.0, 1.0], "left": [0.0, 1.0]})
+    places = pd.DataFrame({"ahead": [1.0, 0.0], "left": [1.0, 4.0]}, index=[1, 2])
+    assert give_places(rows, places).tolist() == [1, 2]
+
+
 def test_two_players_change_places():
     stands = find_places(the_looks((60, SPOTS, NAMES), (30, SPOTS, swapped(("h3", "h4")))))
     average = average_places(stands)

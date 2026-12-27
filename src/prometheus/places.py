@@ -56,27 +56,37 @@ def looks(view, table, team):
     return rows.assign(ahead=from_centre["x"], left=from_centre["y"]).reset_index(drop=True)
 
 
+def give_players(looks, spots):
+    """The spot of every player in every look. looks: look x player x 2, spots: spot x 2, both in meters.
+
+    In every look each spot gets one player, so that all squared distances together are as small as possible
+    (scipy finds that).
+    """
+    squared = ((looks[:, :, None] - spots) ** 2).sum(axis=3)  # look, player, spot
+    return np.array([linear_sum_assignment(look)[1] for look in squared], dtype=int).reshape(-1, len(spots))
+
+
 def give_places(rows, places):
     """The number of the place on which every player stands, one per row of looks().
 
-    places: one row per place with ahead and left, its index is the number. In every look each place gets
-    one player, so that all squared distances together are as small as possible (scipy finds that).
+    places: one row per place with ahead and left, its index is the number.
     """
-    apart = rows[FROM_CENTRE].to_numpy()[:, None] - places[FROM_CENTRE].to_numpy()
-    squared = (apart ** 2).sum(axis=2).reshape(-1, len(places), len(places))  # look, player, place
-    best = [linear_sum_assignment(look)[1] for look in squared]
-    return pd.Series(places.index.to_numpy()[np.ravel(best).astype(int)], index=rows.index, name="place")
+    who = give_players(rows[FROM_CENTRE].to_numpy().reshape(-1, len(places), 2), places[FROM_CENTRE].to_numpy())
+    return pd.Series(places.index.to_numpy()[who.ravel()], index=rows.index, name="place")
 
 
 def settle(rows, places):
     """Give places, move every place to the average of its players, and repeat until nothing changes."""
-    before = None
+    looks = rows[FROM_CENTRE].to_numpy().reshape(-1, len(places), 2)
+    spots, before = places[FROM_CENTRE].to_numpy(dtype=float), None
     for _ in range(MAX_ROUNDS):
-        place = give_places(rows, places)
-        if place.equals(before):
+        who = give_players(looks, spots)
+        if np.array_equal(who, before):
             break
-        places, before = rows.groupby(place)[FROM_CENTRE].mean(), place
-    return places, place
+        # In every look each spot has one player: put them in the order of the spots, then average over the looks.
+        spots, before = np.take_along_axis(looks, who.argsort(axis=1)[:, :, None], axis=1).mean(axis=0), who
+    place = pd.Series(places.index.to_numpy()[who.ravel()], index=rows.index, name="place")
+    return pd.DataFrame(spots, index=places.index, columns=FROM_CENTRE).rename_axis("place"), place
 
 
 def find_places(rows, parts=None, known=None):

@@ -5,7 +5,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from prometheus.time_windows import MIN_COVERAGE, LiveWindow, frames_in, noise_floor, window_means, window_seconds
+from prometheus.time_windows import (MIN_COVERAGE, LiveWindow, between, frames_in, noise_floor, window_means,
+                                     window_seconds)
 
 
 def two_halves(values, minutes=8, fps=25):
@@ -23,6 +24,16 @@ def play_live(table, minutes):
         window = LiveWindow(minutes, round(MIN_COVERAGE * frames_in(table, minutes)))
         averages += [window.add(t, value) for t, value in zip(half["timestamp"], half["a"])]
     return averages
+
+
+def test_the_rows_between_two_minutes():
+    table = two_halves(lambda seconds, period: seconds, minutes=3)
+    half = table[table["period"] == 1]
+    last = between(half, 1, 2)
+    assert (last["timestamp"].iloc[0], last["timestamp"].iloc[-1], len(last)) == (60.04, 120, 1500)
+    assert between(half, 0, 0).empty and between(half, 2.5, 9)["timestamp"].iloc[-1] == 180
+    parts = pd.concat([between(half, minute, minute + 0.1) for minute in np.arange(30) / 10])
+    pd.testing.assert_frame_equal(parts, half)  # no frame twice, none is lost, although 0.1 + 0.2 != 0.3
 
 
 def test_the_window_looks_back_only():

@@ -12,6 +12,7 @@ last 1, 3 or 5 minutes? The rules, so that it also works in a live match:
     the time each, so there a tenth of the window is enough: 30 s in 5 minutes
 
 What is in here:
+  between()         the rows from one minute of a half to another
   window_means()    the averages for a whole recorded match in one go
   window_seconds()  how much play is behind each of them
   LiveWindow        the same average, fed frame by frame like a live match
@@ -21,6 +22,7 @@ What is in here:
 import math
 from collections import deque
 
+import numpy as np
 import pandas as pd
 
 WINDOWS = (1, 3, 5)   # minutes
@@ -33,6 +35,13 @@ def frames_in(table, minutes):
     """Number of frames in a window (Metrica: 1 minute = 1500 frames)."""
     seconds_per_frame = table["timestamp"].diff().median()
     return round(minutes * 60 / seconds_per_frame)
+
+
+def between(rows, begin, end):
+    """The rows of one half after minute `begin` and up to minute `end`. rows: in time order, with a timestamp."""
+    clock = (1000 * rows["timestamp"]).round().to_numpy()  # whole milliseconds, so that the edges are exact
+    first, last = np.searchsorted(clock, np.round([60_000 * begin, 60_000 * end]), side="right")
+    return rows.iloc[first:last]
 
 
 def windows(table, columns, minutes, needed):
