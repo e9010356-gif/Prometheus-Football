@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 from prometheus.display import mmss
-from prometheus.drawing import COLORS, draw_pitch, save
+from prometheus.drawing import COLORS, draw_pitch, save, show
 from prometheus.event_windows import around, average, change
 from prometheus.metrica_adapter import AWAY_PATH, FPS, HOME_PATH, load_match
 from prometheus.metrica_events import EVENTS_PATH, load_events, second_sample
@@ -214,4 +214,4 @@ if __name__ == "__main__":
     fig.suptitle(f"All {len(changes)} turnovers in open play, laid on top of each other. A turnover counts until the "
                  "ball changes hands again or the game is stopped\nband = standard error of the average", fontsize=13)
     save(fig, "day18_seconds_after.png")
-    plt.show()
+    show()

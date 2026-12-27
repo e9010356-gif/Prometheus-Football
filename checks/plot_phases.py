@@ -21,7 +21,7 @@ import pandas as pd
 from matplotlib.patches import Rectangle
 
 from prometheus.display import mmss
-from prometheus.drawing import COLORS, HOME_COLOR, draw_pitch, mark_goals, save
+from prometheus.drawing import COLORS, HOME_COLOR, draw_pitch, mark_goals, save, show
 from prometheus.event_metrics import PRESS_FROM_X, pressing, pressing_events, score_timeline
 from prometheus.metrica_adapter import AWAY_PATH, FPS, HOME_PATH, load_match
 from prometheus.metrica_events import EVENTS_PATH, load_events, second_sample
@@ -269,4 +269,4 @@ if __name__ == "__main__":
     draw_pressing(axes[2, 1], match, events, tables, owner, "away", 2)
     save(fig, "day17_on_the_pitch.png")
     save(draw_match(tables, phases, owner, state, score_timeline(events)), "day17_phases.png")
-    plt.show()
+    show()

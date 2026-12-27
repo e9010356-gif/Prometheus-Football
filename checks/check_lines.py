@@ -11,7 +11,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from prometheus.display import mmss
-from prometheus.drawing import draw_arrow, draw_pitch, save
+from prometheus.drawing import draw_arrow, draw_pitch, save, show
 from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_match
 from prometheus.pitch import HALF_LENGTH
 from prometheus.schema import BALL, normalize_direction
@@ -83,4 +83,4 @@ if __name__ == "__main__":
                  "away team grey", fontsize=13)
     print()
     save(fig, "day11_lines_check.png")
-    plt.show()
+    show()

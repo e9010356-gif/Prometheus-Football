@@ -15,7 +15,7 @@ from matplotlib.patches import Circle, Polygon, Rectangle
 from scipy.spatial import ConvexHull
 
 from prometheus.display import mmss, number
-from prometheus.drawing import COLORS, draw_pitch, save
+from prometheus.drawing import COLORS, draw_pitch, save, show
 from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_match
 from prometheus.schema import BALL, TEAMS, normalize_direction
 from prometheus.shape import outfield_rows, shape_series
@@ -115,4 +115,4 @@ if __name__ == "__main__":
                  "yellow box = depth x width; away hull dashed blue", fontsize=13)
     print()
     save(fig, "day10_shape_check.png")
-    plt.show()
+    show()

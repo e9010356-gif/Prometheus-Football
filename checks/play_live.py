@@ -15,7 +15,7 @@ import numpy as np
 
 from prometheus.display import mmss
 from prometheus.metrica_adapter import AWAY_PATH, FPS, HOME_PATH, load_match
-from prometheus.schema import TEAMS
+from prometheus.schema import TEAMS, attack_direction
 from prometheus.team_metrics import match_metrics
 from prometheus.time_windows import MIN_COVERAGE, WINDOWS, LiveWindow, window_means
 
@@ -29,6 +29,7 @@ if __name__ == "__main__":
     match = load_match(HOME_PATH, AWAY_PATH)
     match = match[(match["period"] == 1) & (match["timestamp"] <= minutes * 60)]
     second = ((match["timestamp"] * FPS).round().astype(int) - 1) // FPS  # 0 = the first second of play
+    direction = {team: attack_direction(match[second == 0], team) for team in TEAMS}  # the same for the whole half
 
     windows = {(team, metric, length): LiveWindow(length, round(MIN_COVERAGE * length * 60 * FPS))
                for team in TEAMS for metric in METRICS for length in WINDOWS}
@@ -38,7 +39,7 @@ if __name__ == "__main__":
     print("clock | back line, average of the last minute | computing time")
     for number, new_frames in match.groupby(second):
         start = time.perf_counter()
-        for team, table in match_metrics(new_frames).items():
+        for team, table in match_metrics(new_frames, direction).items():
             for metric in METRICS:
                 for timestamp, value in zip(table["timestamp"], table[metric]):
                     for length in WINDOWS:

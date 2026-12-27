@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 from prometheus.display import mmss, number
-from prometheus.drawing import AWAY_COLOR, COLORS, HOME_COLOR, draw_change, save
+from prometheus.drawing import AWAY_COLOR, COLORS, HOME_COLOR, draw_change, save, show
 from prometheus.event_metrics import score_timeline
 from prometheus.match_context import context_events, score_state
 from prometheus.metrica_adapter import AWAY_PATH, FPS, HOME_PATH, load_match
@@ -291,4 +291,4 @@ if __name__ == "__main__":
                  "(or fewer)\nyellow = the substitute, dashed = the place of the player he replaces, "
                  "arrow = a teammate who now stands on another place", fontsize=14)
     save(fig, "day19_substitutions.png")
-    plt.show()
+    show()

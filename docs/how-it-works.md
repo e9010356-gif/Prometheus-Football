@@ -10,6 +10,7 @@ From the positions of all players and the ball, 25 times per second, to numbers 
 - [The last minutes, recorded or live](#the-last-minutes-recorded-or-live)
 - [What is normal, and how far is far](#what-is-normal-and-how-far-is-far)
 - [One score: how far from normal](#one-score-how-far-from-normal)
+- [How sure is it](#how-sure-is-it)
 
 What came out of all this so far is in [findings.md](findings.md).
 
@@ -32,6 +33,8 @@ Each metric has one value per frame for each team, in that team's own view: own 
 | ball | `ball_depth` | distance of the ball from the team's own goal line |
 | pressure on the ball | `ball_distance` | distance from the ball to the team's nearest player; read it while the opponents have the ball: small = the team is on them |
 
+A moment only counts for a team when at most one of its ten outfield players is out of view (see [How sure is it](#how-sure-is-it)).
+
 **The lines** are set by where the players stand in each frame, not by their names, because roles change during a match: in Sample_Game_1, home player 7 starts in midfield and moves to right back after 28 minutes, when the player there is hurt. A substitute takes over his old place.
 
 **The goalkeeper** is not part of the team shape; he has his own metrics. The Metrica files do not say who he is, so he is found by where he stands: behind all his teammates for 97 to 99% of the time in both halves of the two sample matches, and no other player for more than 1.4%. So a goalkeeper is whoever is the deepest player of his team for more than half of his own time on the pitch, each half on its own. A substitute goalkeeper is found in the same way, and no metric changes when one replaces the other. In a live match the answer is right 2 s after the kick-off.
@@ -43,7 +46,7 @@ Each metric has one value per frame for each team, in that team's own view: own 
 *The same frames: back line (gold), midfield (orange) and attack (red), with the back line's distance from its goal line and the gaps between the lines.*
 
 ![Two moments with the same gap between the back line and the opponents](images/day13_line_opp_gap.png)
-*Where the back line is on the pitch and how it stands relative to the play are two different questions. In these two moments the home back line (gold) is 40 m apart, but its distance to the opponents' centre (X) is the same 17.4 m.*
+*Where the back line is on the pitch and how it stands relative to the play are two different questions. In these two moments the home back line (gold) is 40 m apart, but its distance to the opponents' centre (X) is the same 17.5 m.*
 
 From the event data, per half or as an average of the last minutes:
 
@@ -66,7 +69,7 @@ This is worked out from the positions alone, because a camera will not deliver e
 ![Who has the ball, on the pitch and from the distances](images/day16_who_has_the_ball.png)
 *32 seconds of Sample_Game_1. Left: the path of the ball in the colour of the team that has it. Home wins the ball at the corner of its own penalty area, and 13 s later it plays a pass from the edge of the other one. Right: the distances behind the answer; the triangles on top are the passes in the event data.*
 
-How good is it? For 74% of the time that the ball is in view, the event data is sure whose ball it is: a pass is on its way, or it has reached a teammate and nothing else has happened since. There the rule says the same **97.4%** of the time, and 97.9% in the second sample match with the same settings. It also names the right team at the kick of 914 of the 961 passes. In 30 of the other 47 the passer had won the ball less than 0.4 s earlier: too quick for the rule, which only notices when a teammate keeps the ball. This data makes it easy, though: see [About the data](findings.md#about-the-data).
+How good is it? For 74% of the time that the ball is in view, the event data is sure whose ball it is: a pass is on its way, or it has reached a teammate and nothing else has happened since. There the rule says the same **97.0%** of the time, and 97.7% in the second sample match with the same settings. It also names the right team at the kick of 908 of the 961 passes. In 30 of the other 53 the passer had won the ball less than 0.4 s earlier: too quick for the rule, which only notices when a teammate keeps the ball. In 8 there is no answer, mostly at a corner or a free kick: nobody had measured the player who waited at the ball. This data makes it easy, though: see [About the data](findings.md#about-the-data).
 
 ## Which moments count
 
@@ -105,9 +108,9 @@ All 10 substitutions of the two sample matches are found at the touchline, less 
 
 ## Where the players stand, and who
 
-The simple answer is one average per name. It goes wrong as soon as two players change places: both averages lie in between, where neither of them plays. So `places.py` looks for ten places, not for ten names. Once per second of play every player gets one place, so that the whole team fits best, whoever it is. Then each place moves to the average of the players who stood on it, and both steps are repeated until nothing changes (this is called role assignment, [Bialkowski et al., 2014](https://doi.org/10.1109/ICDM.2014.133)). Everything is measured from the centre of the team, because the whole team follows the ball up and down the pitch.
+The simple answer is one average per name. It goes wrong as soon as two players change places: both averages lie in between, where neither of them plays. So `places.py` looks for ten places, not for ten names. Once per second of play, when all ten players are in view, every player gets one place, so that the whole team fits best, whoever it is. Then each place moves to the average of the players who stood on it, and both steps are repeated until nothing changes (this is called role assignment, [Bialkowski et al., 2014](https://doi.org/10.1109/ICDM.2014.133)). Everything is measured from the centre of the team, because the whole team follows the ball up and down the pitch.
 
-To compare two halves, or the minutes before and after a goal, both start from one common map and then settle on a map of their own. So place 3 is the same place in both, and a change does not stay hidden: with the common map alone, the places of the away team seem to move by 1.0 m at half-time instead of 3.5 m.
+To compare two halves, or the minutes before and after a goal, both start from one common map and then settle on a map of their own. So place 3 is the same place in both, and a change does not stay hidden: with the common map alone, the places of the away team seem to move by 0.9 m at half-time instead of 3.6 m.
 
 ![The ten places of both teams with and without the ball, and who stands on them through the match](images/day20_places.png)
 *Left: the ten places of each team without the ball, and where the same players stand with it. Right: who stands on each place through the match; the players who move over are coloured. When 12 comes on for 1, player 7 becomes right back. The away team changes at 40:03 of the first half, although nobody comes on.*
@@ -121,7 +124,7 @@ To compare two halves, or the minutes before and after a goal, both start from o
 
 One frame is only a snapshot. So every metric is also there as an average of the last 1, 3 and 5 minutes. These windows only look back and never cross half-time, so a live match gives the same numbers as a recording, and with too little data there is no answer. `noise_floor()` measures how much such an average moves in normal play: a change has to be larger than that, or last long enough, before it means anything (see [What is normal, and what is not](findings.md#what-is-normal-and-what-is-not)).
 
-There is no Python loop over frames. All 145,006 frames of the sample match, both teams, take a few seconds, and played second by second as if it were live, the measuring is about 40 times faster than the match.
+There is no Python loop over frames. All 145,006 frames of the sample match, both teams, take a few seconds, and played second by second as if it were live, the measuring is more than 30 times faster than the match.
 
 ## What is normal, and how far is far
 
@@ -142,17 +145,44 @@ What both halves have taught is saved in `profiles/` (the [format](code.md#the-c
 
 ## One score: how far from normal
 
-"Does the team still play as usual?" needs one answer, not fourteen. So once per minute the last 5 minutes are compared with the normal, metric by metric and place by place, and the **deviation score** is the largest of these distances. **1 is the edge**: when nothing has changed, 19 of 20 moments are below it. The score comes with its reason, for example "the ten places, 5.6 m away" or "nearest player to the ball, 7.6 instead of 5.2 m".
+"Does the team still play as usual?" needs one answer, not fourteen. So once per minute the last 5 minutes are compared with the normal, metric by metric and place by place, and the **deviation score** is the largest of these distances. **1 is the edge**: when nothing has changed, 19 of 20 moments are below it. The score comes with its reason, for example "the ten places, 5.4 m away" or "nearest player to the ball, 7.6 instead of 5.2 m".
 
 ![Both teams in the same minutes: all distances from the normal, and the ten places on the pitch](images/day23_score.png)
-*Minutes 40 to 45 of the first half, without the ball. Top: the home team plays as usual. Bottom: the away team does not. All of its 13 metrics are normal, but its ten places are 5.6 m from the normal ones on average.*
+*Minutes 40 to 45 of the first half, without the ball. Top: the home team plays as usual. Bottom: the away team does not. All of its 13 metrics are normal, but its ten places are 5.4 m from the normal ones on average.*
 
 - **The largest distance, not the average.** The back line, the centre of the team, the goalkeeper and the ball go up and down the pitch together. An average would count that four times, the largest distance counts it once. And a team that changes one thing only would hide behind everything that stays normal: in the picture above, the average of all distances is only at 0.7 of its own edge.
 - **The edge is farther out than the normal range.** The normal range (2 usual distances) is made for one metric. Whoever looks at 13 metrics and the places at the same time finds a metric outside in about every third moment, although nothing has changed. So for the score a metric has to be 3 usual distances away.
-- **It was measured where nothing can have changed.** `shuffled()` takes a real match and shuffles its spells with the ball like a pack of cards. The team plays the same attacks, only in another order, and whatever has changed during the match is gone. There the score is above 1 in 4.5% of the moments (second sample match: 4.1%). Both limits come from these two matches; more matches will show how well they hold.
+- **It was measured where nothing can have changed.** `shuffled()` takes a real match and shuffles its spells with the ball like a pack of cards. The team plays the same attacks, only in another order, and whatever has changed during the match is gone. There the score is above 1 in 5.4% of the moments (second sample match: 3.1%). Both limits come from these two matches; more matches will show how well they hold.
 - **The ten places count once, too.** Each of them is compared with how far it usually strays. The back four stand more still than the others, and even after a whole half two maps of the same team are still about 1.5 m apart.
-- **When there is an answer.** In the first half from 20:00 on: it learns for 15 minutes, and the minutes that are judged must not be among them. In the second half from 5:00 on, because the first half is remembered. With less than 30 s of play in the last 5 minutes there is no answer. A live match gives the same scores.
+- **When there is an answer.** In the first half from 20:00 on: it learns for 15 minutes, and the minutes that are judged must not be among them. In the second half from 5:00 on, because the first half is remembered. With less than 30 s of play in the last 5 minutes there is no answer, and also when too few players are in view or nothing new has been seen (see [below](#how-sure-is-it)). A live match gives the same scores.
 
 **After half-time** the whole second half is compared with the whole first one in the same way. It is done twice, the second time only with the minutes in which the team is ahead (or level, or behind, whatever both halves have most of), because a team that is ahead may play in another way. And when the second half has learned its own normal, after 15 minutes, it compares that with the first half: what is beyond the edge is no longer mixed. A normal halfway between the old and the new is one that the team never plays. In the two sample matches nothing is that far apart so early. The change at 40:03 of the first half (see [Who stands where](findings.md#who-stands-where)) would have been: its first seven minutes give 1.3 without the ball and 1.2 with it.
 
 **A score above 1 is not yet a change.** It says that these minutes were not normal. That also happens when nothing has changed, and often for some minutes in a row, because the windows overlap. Whether it lasts is the next question.
+
+## How sure is it
+
+"No decision" is better than a guess. So before anything is decided, three questions are asked.
+
+**1. Was it measured?** When a player is out of view, the data source draws a straight line across the gap. Such a line can be recognized: a real player never stays on a perfectly straight line for a whole second, and every measurement shakes by some millimeters. How good is such a guess? In the open play of both sample matches, a line across a gap of 2 s is right to within 1 m for 95% of the time, across 4 s for 58%, and across 10 s for 16%. This chance becomes the `confidence` of the position. Below 50%, that is after 4.6 s, the player counts as out of view.
+
+![Home player 1 at the touchline, and how fast a guess becomes worthless](images/day24_filled_in.png)
+*Left: home player 1 is hurt and stands at the touchline. Nobody measured him there, but he made the team look 64 m wide instead of 45 m. Right: the straight line is a good guess for two seconds. The place where a player was seen last is not even good for one.*
+
+**2. Was the team in view?** A moment counts for a team when at most one of its ten outfield players is out of view, and a metric needs half of the play. How much is seen and how much is played decide together how sure an answer is:
+
+| confidence | the team is in view for | seconds of play | a team that drops by 5 m is noticed in |
+|---|---|---|---|
+| high | at least 90% of the play | 60 or more | 93% of the moments |
+| medium | at least 70% | 45 or more | 77% |
+| low | at least 50% | 30 or more | 28% |
+| no decision | less | or less | |
+
+Both numbers count for the last minutes and for those that have taught the normal; the smaller one decides. The last column was measured: in both sample matches one team was moved 5 m back from some minute on, and everything was seen by cameras that follow the ball and show 40 to 105 m of the pitch. With fewer players in view there are not more false alarms. But the system goes blind, and a real change stays hidden. So with low confidence "as usual" means little.
+
+![One moment in the pictures of two cameras, and what the system says when a team drops by 5 m](images/day24_camera.png)
+*Left: the same moment seen by a camera that shows 60 m of the pitch, and by one that shows 40 m; dashed = not in the picture. Right: how often the drop is noticed. The narrower the picture, the more often there is low confidence or no decision.*
+
+**3. Is it still true?** When nothing new has been seen for 2 minutes, there is no decision. The last answer is no news, and during a long stoppage the coach may have talked to his players.
+
+In Sample_Game_1 the system looks at 352 moments. It gives 268 answers, 208 with high confidence, 48 with medium and 12 with low. In this data nearly everybody is in view all the time, so only the amount of play makes the difference. At the other 84 moments there is no decision, and it says why: the normal is not known yet (60), there is too little play (14), or nothing new for 2 minutes (10).

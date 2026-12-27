@@ -19,7 +19,7 @@ That is the picture above. Of 182 comparisons of ten minutes with the next ten, 
 
 ### A substitution can change more than one name
 
-At all six home substitutions of two matches the substitute plays 19 to 36 m from the place of the player he replaces, and teammates move over. At all four away substitutions he takes exactly that place.
+At all six home substitutions of two matches the substitute plays 15 to 36 m from the place of the player he replaces, and teammates move over. At all four away substitutions he takes exactly that place.
 
 ![Every substitution of the match on the pitch](docs/images/day19_substitutions.png)
 *Every substitution of the match (top: home, bottom: away). Yellow = the substitute, dashed = the place of the player he replaces, arrow = a teammate who moves over.*
@@ -49,6 +49,13 @@ The home team plays as before. The away team is farther from the ball, its place
 ![Every metric in both halves, and the away team after half-time](docs/images/day23_half_time.png)
 *Left: every metric in the first and in the second half. The darker, the farther apart; bold = more than the usual ups and downs. Right: the away team without the ball after half-time. Yellow = stands on another place than in the first half.*
 
+### A camera has to show 60 m of the pitch
+
+The match was played again, seen by cameras that follow the ball and show only a part of the pitch, and one team began to play 5 m deeper. With every player in view the system notices that in 84% of the moments, with 60 m in the picture still in 72%, and with 50 m only in 14%. It does not cry wolf then, it goes blind. And it says so: low confidence, or no decision.
+
+![One moment in the pictures of two cameras, and what the system says when a team drops by 5 m](docs/images/day24_camera.png)
+*Left: the same moment with 60 m and with 40 m of the pitch in the picture; dashed = out of view. Right: what the system says when one team drops by 5 m.*
+
 ## How it works
 
 1. **Read** the positions of all players and the ball, 25 times per second, into one common format. The rest does not care where they came from.
@@ -67,7 +74,7 @@ The home team plays as before. The away team is farther from the ball, its place
    ![Three metrics of the away team without the ball, with what is normal for it](docs/images/day22_normal_range.png)
    *The away team without the ball: the last 5 minutes (blue) and its normal range (grey). The width stays normal nearly all the time. The back line leaves the range shortly before 40:00 of the first half, the pressure on the ball after the 3–1.*
 
-5. **Score** the distance: does the team still play as usual? 1 is the edge. When nothing has changed, 19 of 20 moments are below it. Measured with shuffled matches, in which nothing can have changed.
+5. **Score** the distance: does the team still play as usual? 1 is the edge. When nothing has changed, 19 of 20 moments are below it. Measured with shuffled matches, in which nothing can have changed. Every score says how sure it is: high, medium or low confidence, or "no decision" with the reason.
 
    ![Both teams in the same minutes: one as usual, one not](docs/images/day23_score.png)
    *The same five minutes, without the ball. The home team (red) plays as usual, the away team (blue) does not: all its metrics are normal, but its ten places have moved.*
@@ -92,7 +99,7 @@ It is made to run during a match: played as if it were live, a recording gives t
 | V2 | phone camera, for lower leagues and academies | planned |
 | V3 | TV broadcast, wide shots only | planned |
 
-Done in V0: reading, sorting, measuring, comparing, the normal profile of each half with and without the ball, and the deviation score. Next: change detection (CUSUM, EWMA, `ruptures`) → evidence report.
+Done in V0: reading, sorting, measuring, comparing, the normal profile of each half with and without the ball, the deviation score, and how sure it is. Next: change detection (CUSUM, EWMA, `ruptures`) → evidence report.
 
 ## Quick start
 

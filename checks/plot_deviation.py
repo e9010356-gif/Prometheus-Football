@@ -17,7 +17,7 @@ from matplotlib.colors import LinearSegmentedColormap
 
 from prometheus.deviation import MINUTES, PARTS, common_state, deviation, farthest, moments, whole_halves
 from prometheus.display import mmss, number
-from prometheus.drawing import COLORS, draw_change, draw_pitch, save
+from prometheus.drawing import COLORS, draw_change, draw_pitch, save, show
 from prometheus.match_context import score_state, substitutions
 from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_match
 from prometheus.metrica_events import EVENTS_PATH, load_events, second_sample
@@ -241,4 +241,4 @@ if __name__ == "__main__":
     print()
     save(draw_two_scores(measured["Sample_Game_1"]), "day23_score.png")
     save(draw_half_time(measured["Sample_Game_1"], samples["Sample_Game_1"][0]), "day23_half_time.png")
-    plt.show()
+    show()

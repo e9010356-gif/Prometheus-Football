@@ -3,12 +3,9 @@
 Both teams, each in its own view (own goal on the left). Phases are still
 mixed (Day 17) and dead balls are still in, so this is a first look.
 """
-import matplotlib.pyplot as plt
-
-from prometheus.drawing import draw_whole_match, save
+from prometheus.drawing import draw_whole_match, save, show
 from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_match
-from prometheus.schema import TEAMS, normalize_direction
-from prometheus.shape import shape_series
+from prometheus.team_metrics import match_metrics
 
 PANELS = [  # (column, axis label)
     ("line_height", "Back line (m)\nfrom own goal line"),
@@ -20,7 +17,7 @@ PANELS = [  # (column, axis label)
 if __name__ == "__main__":
     print("Loading the match and computing shape metrics for both teams...", flush=True)
     match = load_match(HOME_PATH, AWAY_PATH)
-    shapes = {team: shape_series(normalize_direction(match, team), team) for team in TEAMS}
+    shapes = match_metrics(match)
 
     # How do the lines move together? +1 = always together, 0 = no relation.
     for team, shape in shapes.items():
@@ -32,4 +29,4 @@ if __name__ == "__main__":
                               "home red, away blue - phases mixed, dead balls included")
     print()
     save(fig, "day11_lines.png")
-    plt.show()
+    show()

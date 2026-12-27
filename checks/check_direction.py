@@ -9,7 +9,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 from prometheus.display import number
-from prometheus.drawing import COLORS, draw_pitch, save
+from prometheus.drawing import COLORS, draw_pitch, save, show
 from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_match
 from prometheus.pitch import HALF_LENGTH, HALF_WIDTH
 from prometheus.schema import BALL, TEAMS, attack_direction, normalize_direction
@@ -95,4 +95,4 @@ if __name__ == "__main__":
 
     print()
     save(fig, "day7_direction_check.png", dpi=120)
-    plt.show()
+    show()

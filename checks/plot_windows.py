@@ -14,7 +14,7 @@ still in (Day 17).
 import matplotlib.pyplot as plt
 
 from prometheus.display import mmss
-from prometheus.drawing import AWAY_COLOR, COLORS, HOME_COLOR, draw_arrow, draw_pitch, save
+from prometheus.drawing import AWAY_COLOR, COLORS, HOME_COLOR, draw_arrow, draw_pitch, save, show
 from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_match
 from prometheus.pitch import HALF_LENGTH
 from prometheus.schema import BALL, normalize_direction
@@ -112,4 +112,4 @@ if __name__ == "__main__":
                  "from the opponents' centre it hardly moves\n"
                  "same scale in both rows - phases mixed, dead balls included", fontsize=13)
     save(fig, "day13_windows.png")
-    plt.show()
+    show()

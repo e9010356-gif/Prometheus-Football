@@ -18,7 +18,7 @@ from matplotlib.patches import Circle
 from matplotlib.patheffects import withStroke
 
 from prometheus.display import number
-from prometheus.drawing import COLORS, draw_pitch, mark_goals, save
+from prometheus.drawing import COLORS, draw_pitch, mark_goals, save, show
 from prometheus.event_metrics import score_timeline
 from prometheus.metrica_adapter import AWAY_PATH, FPS, HOME_PATH, load_match
 from prometheus.metrica_events import EVENTS_PATH, load_events, second_sample
@@ -276,4 +276,4 @@ if __name__ == "__main__":
                  f"circle = {CIRCLE[PHASE]} m, 19 of 20 dots of two matches are inside; yellow = outside, with the "
                  "minute in which its average begins", fontsize=14)
     save(fig, "day22_normal_places.png")
-    plt.show()
+    show()

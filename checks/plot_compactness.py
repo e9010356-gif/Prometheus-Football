@@ -6,13 +6,10 @@ the team's centre is in the opponent's half. Phases are still mixed (Day 17)
 and dead-ball moments are still in (corners, goal kicks, celebrations), so
 this is a first look, not a profile.
 """
-import matplotlib.pyplot as plt
-
 from prometheus.display import mmss
-from prometheus.drawing import draw_whole_match, save
+from prometheus.drawing import draw_whole_match, save, show
 from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_match
-from prometheus.schema import TEAMS, normalize_direction
-from prometheus.shape import shape_series
+from prometheus.team_metrics import match_metrics
 
 PANELS = [  # (column, axis label)
     ("centroid_x", "Block height (m)\n+ = opponent half"),
@@ -24,7 +21,7 @@ PANELS = [  # (column, axis label)
 
 if __name__ == "__main__":
     match = load_match(HOME_PATH, AWAY_PATH)
-    shapes = {team: shape_series(normalize_direction(match, team), team) for team in TEAMS}
+    shapes = match_metrics(match)
 
     # Where are the extreme values? Each one is a moment to look up in the match.
     for team, shape in shapes.items():
@@ -41,4 +38,4 @@ if __name__ == "__main__":
         zero=("centroid_x", "centroid_y"))  # the halfway line, the middle of the pitch
     print()
     save(fig, "day10_compactness.png")
-    plt.show()
+    show()

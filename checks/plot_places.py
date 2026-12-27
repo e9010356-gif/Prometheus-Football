@@ -22,7 +22,7 @@ from matplotlib.patches import Rectangle
 from scipy.optimize import linear_sum_assignment
 
 from prometheus.display import mmss, number
-from prometheus.drawing import COLORS, draw_change, draw_pitch, draw_places, save
+from prometheus.drawing import COLORS, draw_change, draw_pitch, draw_places, save, show
 from prometheus.match_context import substitutions
 from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_match
 from prometheus.metrica_events import second_sample
@@ -325,4 +325,4 @@ if __name__ == "__main__":
                  "darker = more than a ball that is everywhere equally often (the zones are not equally large)",
                  fontsize=14)
     save(fig, "day20_zones.png")
-    plt.show()
+    show()

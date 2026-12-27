@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from prometheus.display import mmss, number
-from prometheus.drawing import COLORS, HOME_COLOR, draw_pitch, mark_goals, save
+from prometheus.drawing import COLORS, HOME_COLOR, draw_pitch, mark_goals, save, show
 from prometheus.event_metrics import event_counts, half_totals, score_timeline
 from prometheus.metrica_adapter import AWAY_PATH, FPS, HOME_PATH, load_match
 from prometheus.metrica_events import EVENTS_PATH, load_events
@@ -155,4 +155,4 @@ if __name__ == "__main__":
                  "(bottom)\ngray lines = goals, phases mixed, dead balls included", fontsize=13)
     print()
     save(fig, "day15_passes_and_line.png")
-    plt.show()
+    show()

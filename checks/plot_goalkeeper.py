@@ -8,15 +8,13 @@ Both teams, each in its own view (distances from the team's own goal line).
 Phases are still mixed (Day 17) and dead balls are still in, so this is a
 first look.
 """
-import matplotlib.pyplot as plt
-
 from prometheus.display import mmss, number
-from prometheus.drawing import draw_whole_match, save
-from prometheus.goalkeeper import goalkeeper_series, time_at_the_back
+from prometheus.drawing import draw_whole_match, save, show
+from prometheus.goalkeeper import time_at_the_back
 from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_match
 from prometheus.metrica_events import second_sample
 from prometheus.pitch import GOAL_AREA_DEPTH, PENALTY_AREA_DEPTH
-from prometheus.schema import TEAMS, normalize_direction
+from prometheus.team_metrics import match_metrics
 
 PANELS = [  # (column, axis label)
     ("gk_depth", "Goalkeeper (m)\nfrom own goal line"),
@@ -37,7 +35,7 @@ def print_who_he_is(name, match):
 if __name__ == "__main__":
     print("Loading the match and computing goalkeeper metrics for both teams...", flush=True)
     match = load_match(HOME_PATH, AWAY_PATH)
-    keepers = {team: goalkeeper_series(normalize_direction(match, team), team) for team in TEAMS}
+    keepers = match_metrics(match)
 
     print("\nWho is the goalkeeper? The player who is the deepest one of his team nearly all the time:")
     print_who_he_is("Sample_Game_1", match)
@@ -50,7 +48,7 @@ if __name__ == "__main__":
         print(f"\n{team}, per half:")
         for period, half in keeper.groupby("period"):
             corr = half["gk_depth"].corr(half["last_defender_depth"])
-            beyond = (half["gk_depth"] > PENALTY_AREA_DEPTH).mean()
+            beyond = (half["gk_depth"].dropna() > PENALTY_AREA_DEPTH).mean()
             print(f"  period {period}: goalkeeper vs last defender correlation {corr:.2f} | "
                   f"goalkeeper beyond the penalty area line in {beyond:.0%} of frames")
 
@@ -74,4 +72,4 @@ if __name__ == "__main__":
                     color="gray", bbox=dict(facecolor="white", edgecolor="none", alpha=0.8, pad=1))
     print()
     save(fig, "day12_goalkeeper.png")
-    plt.show()
+    show()

@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 
 from prometheus.display import mmss, number
-from prometheus.drawing import AWAY_COLOR, COLORS, HOME_COLOR, draw_pitch, mark_goals, save
+from prometheus.drawing import AWAY_COLOR, COLORS, HOME_COLOR, draw_pitch, mark_goals, save, show
 from prometheus.event_metrics import score_timeline
 from prometheus.metrica_adapter import AWAY_PATH, FPS, HOME_PATH, load_match
 from prometheus.metrica_events import EVENTS_PATH, load_events, second_sample
@@ -229,4 +229,4 @@ if __name__ == "__main__":
     print()
     save(draw_scene(match, events, owner), "day16_who_has_the_ball.png")
     save(draw_match(tables, owner, score_timeline(events)), "day16_possession.png")
-    plt.show()
+    show()
