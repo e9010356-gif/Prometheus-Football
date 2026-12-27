@@ -7,17 +7,19 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from prometheus.deviation import deviation, farthest, whole_halves
 from prometheus.display import mmss
 from prometheus.event_metrics import half_totals, pressing, score_timeline
 from prometheus.match_context import context_events, score_state
 from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_tracking
-from prometheus.normal_profile import (METRICS, MINUTE_NOISE, RANGE, load_normals, minute_noise, normal_over_time,
-                                       save_normals, usual_distance)
+from prometheus.normal_profile import (LIMIT, METRICS, MINUTE_NOISE, RANGE, compare, learn, load_normals,
+                                       minute_noise, normal_over_time, places_apart, save_normals, usual_distance)
 from prometheus.phases import balls_won, play_state
 from prometheus.places import FROM_CENTRE, average_places, find_places, places_moved, player_places, settle
 from prometheus.possession import team_in_possession
 from prometheus.schema import BALL, attack_direction, turn, validate, validate_events
-from prometheus.time_windows import (MIN_COVERAGE, PHASE_COVERAGE, WINDOWS, LiveWindow, frames_in, noise_floor,
+from prometheus.shuffle import shuffled
+from prometheus.time_windows import (MIN_COVERAGE, PHASE_COVERAGE, WINDOWS, LiveWindow, between, frames_in, noise_floor,
                                      window_means, window_seconds)
 from prometheus.zones import zone_shares
 
@@ -470,3 +472,83 @@ def test_the_places_leave_the_normal_when_the_away_team_changes(real_looks, real
                 away[begin] = np.hypot(way["ahead"], way["left"]).mean()
         assert max(away, key=away.get) == 40 and away[40] == pytest.approx(expected, abs=0.05)
         assert max(value for begin, value in away.items() if begin != 40) < 0.65 * expected
+
+
+def test_how_far_each_team_is_from_its_normal(real_scores):
+    found = {}
+    for (team, phase), scores in real_scores.items():
+        for period, half in scores.dropna(subset=["score"]).groupby("period"):
+            most = half.loc[half["score"].idxmax()]
+            found[team, phase, period] = ((half["score"] > 1).sum(), len(half), round(most["score"], 1),
+                                          mmss(most["timestamp"]), most["what"])
+    assert found == {
+        ("home", "with", 1): (2, 28, 1.1, "39:00", "gk_depth"),
+        ("home", "with", 2): (0, 45, 0.9, "23:00", "line_opp_gap"),
+        ("home", "without", 1): (0, 21, 1.0, "47:00", "stretch_index"),
+        ("home", "without", 2): (5, 45, 1.1, "38:00", "mid_att_gap"),
+        ("away", "with", 1): (3, 21, 1.1, "44:00", "places"),
+        ("away", "with", 2): (4, 45, 1.2, "40:00", "def_mid_gap"),
+        ("away", "without", 1): (7, 28, 1.3, "47:00", "places"),
+        ("away", "without", 2): (14, 45, 1.3, "34:00", "ball_distance"),
+    }
+
+
+def test_the_score_finds_the_change_that_no_metric_sees(real_scores):
+    # The away team changes its places at 40:03 of the first half. From 43:00 on most of the last 5 minutes are new.
+    scores = real_scores["away", "without"]
+    late = scores[(scores["period"] == 1) & (scores["timestamp"] >= 43 * 60)]
+    assert len(late) == 5 and (late["score"] > 1.1).all() and (late["what"] == "places").all()
+    # All 13 metrics stay in their own normal range, only the width is a little outside at 43:00.
+    outside = late[METRICS].abs() > RANGE / LIMIT
+    assert outside.sum().sum() == 1 and outside["width"].iloc[0]
+
+
+def test_the_pressure_leaves_the_normal_after_the_last_goal(real_scores):
+    scores = real_scores["away", "without"]
+    outside = scores[(scores["score"] > 1) & (scores["what"] == "ball_distance")]
+    assert set(outside["period"]) == {2} and (outside["timestamp"] / 60).tolist() == [31, 32, 33, 34, 35, 44]
+    assert (outside["now"] > outside["normal"] + 1.9).all()          # 7.1 to 7.6 m instead of 5.2 m
+
+
+def test_what_is_different_after_half_time(real_phases, real_looks, real_normals, real_events, real_tables):
+    score = score_state(real_events, real_tables["home"])
+    found, same = {}, {}
+    for (team, phase), rows in real_looks.items():
+        first, second = (real_normals[1][team, phase, period] for period in (1, 2))
+        distance, what = farthest(compare(second, first, phase))
+        found[team, phase] = round(distance, 2), what, round(places_apart(second, first).mean(), 1)
+        # Home is ahead in nearly all of both halves. Without the few other minutes it is the same.
+        ahead = whole_halves(real_phases[team][phase], rows, score["home_state"] == "ahead")
+        same[team, phase] = farthest(compare(ahead[2], ahead[1], phase))
+    assert found == {("home", "with"): (0.68, "centroid_y", 1.6), ("home", "without"): (0.94, "mid_att_gap", 1.4),
+                     ("away", "with"): (1.23, "def_mid_gap", 2.7), ("away", "without"): (1.21, "ball_distance", 3.5)}
+    assert {key: what for key, (_, what) in same.items()} == {key: what for key, (_, what, _) in found.items()}
+    assert [distance for distance, _ in same.values()] == pytest.approx([0.72, 0.88, 1.21, 1.26], abs=0.006)
+    assert all(normal.changed == () for normal in real_normals[0].values())  # not yet sure after 15 minutes
+
+
+def test_a_change_like_that_would_be_seen_at_half_time(real_phases, real_looks):
+    # The minutes from 40:31 to half-time against those until 40:03, as if they were two halves: only seven minutes,
+    # but far enough. In the second half this would not be mixed with the first one (normal_of_half).
+    for phase, expected in (("without", 1.32), ("with", 1.21)):
+        table, rows = real_phases["away"][phase], real_looks["away", phase]
+        first, players = table[table["period"] == 1], rows[rows["period"] == 1]
+        before = learn(between(first, 0, 40.05), between(players, 0, 40.05))
+        after = learn(between(first, 40 + 31 / 60, 48), between(players, 40 + 31 / 60, 48), before)
+        assert farthest(compare(after, before, phase)) == (pytest.approx(expected, abs=0.006), "places")
+
+
+def test_a_shuffled_match_is_mostly_normal(real_phases, real_looks):
+    # Nothing can have changed in it, and in the long run 1 moment in 20 is outside (checks/plot_deviation.py). But
+    # these moments come in runs, so 56 of them can have more: here 7.
+    rng = np.random.default_rng(23)
+    scores = pd.concat([deviation(*shuffled(real_phases[team][phase], rows, rng), phase, every=5)
+                        for (team, phase), rows in real_looks.items()])["score"].dropna()
+    assert len(scores) == 56 and (scores > 1).sum() == 7 and scores.max() < 1.4
+
+
+def test_a_live_match_has_the_same_scores(real_phases, real_looks, real_scores):
+    table, rows = real_phases["away"]["without"], real_looks["away", "without"]
+    for frame in (69_000, 85_000):
+        live = deviation(table.loc[:frame], rows[rows["frame"] <= frame], "without")
+        pd.testing.assert_frame_equal(live, real_scores["away", "without"].loc[:frame])

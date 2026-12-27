@@ -15,6 +15,7 @@ import os
 import pandas as pd
 import pytest
 
+from prometheus.deviation import deviation
 from prometheus.match_context import context_events
 from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_match
 from prometheus.metrica_events import EVENTS_PATH, load_events
@@ -93,6 +94,13 @@ def real_looks(real_match, real_phases):
 def real_normals(real_phases, real_looks):
     """What is normal in each half of the real match, and what is remembered of it."""
     return match_normals(real_phases, real_looks)
+
+
+@pytest.fixture(scope="session")
+def real_scores(real_phases, real_looks):
+    """How far both teams are from their normal, once per minute of the real match."""
+    return {(team, phase): deviation(real_phases[team][phase], rows, phase)
+            for (team, phase), rows in real_looks.items()}
 
 
 @pytest.fixture(scope="session")

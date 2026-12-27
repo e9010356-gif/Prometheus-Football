@@ -5,24 +5,26 @@
 Load the match and its events, check both, measure both teams in every frame,
 tell who has the ball and when the game is stopped, compare each team with and
 without the ball in open play, find its average places and who stands there,
-learn what is normal for it, follow its shape in the seconds after the ball
-changes hands, count passes, shots and goals, and list what happens around the
-game (goals, substitutions, cards). The next steps (deviation, change
-detection, report) will plug in here.
+learn what is normal for it and how far from that it is through the match,
+follow its shape in the seconds after the ball changes hands, count passes,
+shots and goals, and list what happens around the game (goals, substitutions,
+cards). The next steps (change detection, report) will plug in here.
 """
 import time
 
 import pandas as pd
 
+from prometheus.deviation import MINUTES, common_state, deviation, farthest, whole_halves
 from prometheus.display import mmss, number
 from prometheus.event_metrics import half_totals, pressing
 from prometheus.event_windows import around, average, change
 from prometheus.match_context import context_events, score_state
 from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_match
 from prometheus.metrica_events import EVENTS_PATH, load_events
-from prometheus.normal_profile import RANGE, START, match_normals, save_normals, usual_distance
+from prometheus.normal_profile import (RANGE, START, compare, match_normals, places_apart, save_normals,
+                                       usual_distance)
 from prometheus.phases import balls_won, phase_tables, play_state, turnovers
-from prometheus.places import average_places, find_places, looks, places_moved
+from prometheus.places import average_places, changed_places, find_places, looks, places_moved
 from prometheus.possession import team_in_possession
 from prometheus.schema import BALL, TEAMS, attack_direction, turn, validate, validate_events
 from prometheus.shape import OWN_GOAL_X
@@ -45,6 +47,10 @@ SUMMARY = {  # column -> name in the printed table
     "ball_depth": "Ball from own goal line (m)",
     "ball_distance": "Nearest player to the ball (m)",
 }
+PARTS = {**SUMMARY,  # what the deviation score looks at
+         "centroid_x": "Centre of the team from halfway line (m)",
+         "centroid_y": "Centre of the team to its left (m)",
+         "places": "The ten places, how far away (m)"}
 SOON = 5               # seconds: the "five-second rule" of many coaches, lose the ball and win it straight back
 LATER = [2, SOON, 10]  # seconds after the ball changes hands
 FOLLOWED = ["width", "line_height", "ball_depth"]
@@ -112,6 +118,44 @@ def normal_table(normals, phases, team, minutes):
     return pd.DataFrame(columns, index=list(SUMMARY.values()))
 
 
+def farthest_moments(scores):
+    """One row for each team, phase and half: how often it is outside of its normal, and when it is farthest away.
+
+    scores: {(team, phase): table} from deviation()
+    """
+    rows = {}
+    for (team, phase), moments in scores.items():
+        for period, half in moments.dropna(subset=["score"]).groupby("period"):
+            most = half.loc[half["score"].idxmax()]
+            rows[f"{team} {phase} the ball, P{period}"] = {
+                "outside": f"{(half['score'] > 1).sum()} of {len(half)}", "farthest": f"{most['score']:.1f}",
+                "at": mmss(most["timestamp"]), "because of": PARTS[most["what"]],
+                "it is": f"{most['now']:.1f}", "normal": f"{most['normal']:.1f}"}
+    return pd.DataFrame.from_dict(rows, orient="index")
+
+
+def half_time_changes(phases, seen, remembered, score):
+    """One row for each team and phase: how far its second half is from the first one, and because of what.
+
+    remembered: from match_normals(), score: from score_state()
+    The last column is the same distance, but only for the time in which the team is ahead (or level, or behind,
+    whatever both halves have most of).
+    """
+    rows = {}
+    for (team, phase), players in seen.items():
+        table, state = phases[team][phase], score[f"{team}_state"]
+        first, second = (remembered[team, phase, period] for period in (1, 2))
+        distance, what = farthest(compare(second, first, phase))
+        was, now = ((0, places_apart(second, first).mean()) if what == "places"
+                    else (first.average[what], second.average[what]))
+        common = common_state(table, state)
+        same = whole_halves(table, players, state == common)
+        rows[f"{team} {phase} the ball"] = {
+            "distance": f"{distance:.1f}", "because of": PARTS[what], "P1": f"{was:.1f}", "P2": f"{now:.1f}",
+            "at the same score": f"{farthest(compare(same[2], same[1], phase))[0]:.1f} ({common})"}
+    return pd.DataFrame.from_dict(rows, orient="index")
+
+
 def reaction(table, balls):
     """How a team follows after the ball changes hands: the average at that moment, and the change since then.
 
@@ -166,6 +210,7 @@ def main():
     owner = team_in_possession(match)
     state = play_state(match)
     phases = phase_tables(tables, owner, state)
+    score = score_state(events, tables["home"])
     direction = {team: attack_direction(match, team) for team in TEAMS}
     seen = {(team, phase): looks(turn(match, direction[team]), table, team)
             for team, split in phases.items() for phase, table in split.items()}
@@ -188,14 +233,17 @@ def main():
 
     print("\nAverage places without the ball in open play, in meters from the centre of the team (ahead of it, "
           "to its left),\nand who stands there most, first half (P1) and second half (P2):")
+    elsewhere = {}  # the players who stand on another place in the second half
     for team in phases:
         moved = {}
         for phase in phases[team]:
             rows = seen[team, phase]
-            average = average_places(find_places(rows, rows["period"]), ["period"])
+            stands = find_places(rows, rows["period"])
+            average = average_places(stands, ["period"])
             moved[phase] = places_moved(average, 1, 2).mean()
             if phase == "without":
                 print(place_table(average).rename_axis(index=None, columns=team).to_string())
+                elsewhere[team] = changed_places(stands, "period", 1, 2).index
         print(f"  from P1 to P2 the ten places move by {moved['without']:.1f} m on average, "
               f"with the ball by {moved['with']:.1f} m")
 
@@ -207,6 +255,21 @@ def main():
         print(normal_table(normals, phases, team, 5).rename_axis(columns=team).to_string())
     save_normals(NORMALS_PATH, MATCH, remembered)
     print(f"Saved for later matches of these teams: {NORMALS_PATH}")
+
+    scores = {(team, phase): deviation(phases[team][phase], players, phase) for (team, phase), players in seen.items()}
+    print(f"\nDoes a team still play as usual? Its last {MINUTES} minutes against its normal, once per minute. "
+          "1 = the edge:\nwhen nothing changes, 19 of 20 moments are nearer than that. The first half has to learn "
+          f"first, until {START + MINUTES}:00.")
+    print(farthest_moments(scores).to_string())
+
+    print("\nWhat is different after half-time: the whole second half against the whole first one, 1 = the edge:")
+    print(half_time_changes(phases, seen, remembered, score).to_string())
+    print("Players who stand on another place then, without the ball: "
+          + "; ".join(f"{team} {', '.join(map(number, players)) or '-'}" for team, players in elsewhere.items()))
+    for (team, phase, period), normal in normals.items():
+        if normal.changed:
+            print(f"Known after {START} minutes of period {period}, and no longer mixed with the half before: "
+                  f"{team} {phase} the ball, {', '.join(PARTS[part] for part in normal.changed)}")
 
     print("\nWhere the ball is while a team has it in open play, % of the time (the team attacks to the right):")
     ball = match[match["team"] == BALL].set_index("frame")
@@ -253,7 +316,6 @@ def main():
     for event in context_events(match, events, state).itertuples():
         print(f"  {event.home}-{event.away} at period {event.period}, {mmss(event.timestamp)}: {event.what}")
 
-    score = score_state(events, tables["home"])
     lasts = score["home_state"].value_counts() / frames_in(tables["home"], 1)
     print("Home is " + ", ".join(f"{word} for {lasts.get(word, 0):.1f} min" for word in ("ahead", "level", "behind")))
 
