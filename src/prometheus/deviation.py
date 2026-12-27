@@ -14,6 +14,9 @@ changes one thing only would hide behind everything that has stayed normal (chec
 A score above 1 is not yet a change of tactics. It says that these minutes were not normal. Whether that lasts is
 the next question.
 
+Every score says how sure it is: "high", "medium" or "low" (confidence.py). And when too little has been seen, there
+is no score but the reason for that: no decision (Day 24).
+
   moments()      walks through the match: the last minutes, and what is normal at that time
   deviation()    the score and the reason for it at every moment
   whole_halves() both halves as a whole: what is different after half-time?
@@ -23,6 +26,7 @@ the next question.
 import numpy as np
 import pandas as pd
 
+from prometheus.confidence import ENOUGH_SEEN, TOO_OLD, level
 from prometheus.normal_profile import METRICS, START, compare, learn, normal_of_half, places_apart
 from prometheus.places import ENOUGH
 from prometheus.time_windows import PHASE_COVERAGE, between
@@ -71,28 +75,50 @@ def deviation(table, rows, phase, minutes=MINUTES, every=EVERY, before=None):
     The arguments are those of moments().
 
       period, timestamp  the moment. The average covers the last `minutes` before it
-      seconds            how much play is behind that average
+      seconds            how much play is behind that average: only what was in view counts
+      seen               the share of the play in which the team was in view, in these minutes or in those that taught
+                         the normal: the smaller one of the two counts
+      age                how many seconds ago the newest play was
+      confidence         "high", "medium" or "low", from confidence.level()
+      no_decision        why there is no answer: "normal not known yet", "too little play", "too few players in
+                         view", or "nothing new" for more than TOO_OLD seconds
       one column per metric, and "places": the distance from the normal, from compare(). 1 or -1 is the edge
       score, what        the largest distance and its name
       now, normal        the value of that metric in these minutes, and what is normal for it. For the places: how
                          many meters they are away from the normal ones on average, and 0
 
-    There is no answer (NaN) with too little play in these minutes, or while nothing is known yet.
+    Where there is no decision, everything from `confidence` on is empty but the reason.
     """
     needed, lines = max(PHASE_COVERAGE * minutes * 60, ENOUGH), {}
+    newest = table["timestamp"].where(table["n_players"].notna()).groupby(table["period"]).ffill()
     for frame, period, minute, now, normal in moments(table, rows, phase, minutes, every, before):
-        line = lines[frame] = {"period": period, "timestamp": 60 * minute, "seconds": now.seconds}
-        if normal is None or now.seconds < needed:
+        line = lines[frame] = {"period": period, "timestamp": 60 * minute, "seconds": now.seconds, "seen": now.seen,
+                               "age": 60 * minute - newest[frame]}
+        if normal is not None:
+            line["seen"] = min(now.seen, normal.seen)
+        if normal is None or normal.seconds + normal.unseen < ENOUGH:
+            line["no_decision"] = "normal not known yet"
+        elif now.seconds + now.unseen < needed:
+            line["no_decision"] = "too little play"
+        elif now.seconds < needed or normal.seconds < ENOUGH or line["seen"] < ENOUGH_SEEN:
+            line["no_decision"] = "too few players in view"
+        elif line["age"] > TOO_OLD:
+            line["no_decision"] = "nothing new"
+        if "no_decision" in line:
             continue
         distance = compare(now, normal, phase)
         score, what = farthest(distance)
-        line.update(distance, score=score, what=what)
+        line.update(distance, score=score, what=what,
+                    confidence=level(line["seen"], min(now.seconds, normal.seconds)))
         if what == "places":
             line.update(now=places_apart(now, normal).mean(), normal=0.0)
         elif what:
             line.update(now=now.average[what], normal=normal.average[what])
-    columns = ["period", "timestamp", "seconds", *PARTS, "score", "what", "now", "normal"]
-    return pd.DataFrame.from_dict(lines, orient="index", columns=columns)
+    columns = ["period", "timestamp", "seconds", "seen", "age", "confidence", "no_decision",
+               *PARTS, "score", "what", "now", "normal"]
+    # Words are plain objects: with "no decision" everywhere a column would otherwise get another type.
+    words = {column: object for column in ("confidence", "no_decision", "what")}
+    return pd.DataFrame.from_dict(lines, orient="index", columns=columns).astype(words)
 
 
 def whole_halves(table, rows, only=None):

@@ -3,12 +3,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from prometheus.schema import attack_direction
 from prometheus.shape import hull_areas, shape_series
 from prometheus.team_metrics import match_metrics
 
 EXPECTED = {
     "home": {
         "n_players": 10,
+        "missing": 0,
         "depth": 30.0,           # from -30 to 0
         "width": 30.0,           # from -15 to 15
         "centroid_x": -18.0,     # (4 * -30 + 4 * -15 + 2 * 0) / 10
@@ -27,6 +29,7 @@ EXPECTED = {
     },
     "away": {                    # in the away team's own view everything is measured from x = 52.5
         "n_players": 10,
+        "missing": 0,
         "depth": 30.0,
         "width": 30.0,
         "centroid_x": -8.0,
@@ -85,8 +88,47 @@ def test_estimated_positions_are_not_used(tiny_match):
     guess = tiny_match["player_id"] == "home_back_-15"
     tiny_match.loc[guess, ["x", "confidence", "is_visible"]] = [0.0, 0.2, False]
     table = match_metrics(tiny_match)["home"]
-    assert table["n_players"].tolist() == [9, 9]
+    assert table["n_players"].tolist() == [9, 9] and table["missing"].tolist() == [1, 1]
     assert table["last_defender_depth"].tolist() == pytest.approx([22.5, 22.5])
+
+
+def test_with_two_players_out_of_view_the_team_has_no_shape(tiny_match):
+    gone = tiny_match["player_id"].isin(["home_back_-15", "home_mid_5"]) & (tiny_match["period"] == 1)
+    tiny_match.loc[gone, "is_visible"] = False
+    tables = match_metrics(tiny_match)
+    first, second = tables["home"].iloc[0], tables["home"].iloc[1]
+    assert first["missing"] == 2 and first.drop(["period", "timestamp", "missing"]).isna().all()
+    assert second["missing"] == 0 and second["width"] == 30
+    # The other team is there, so only the metric that needs both teams is empty.
+    away = tables["away"].iloc[0]
+    assert np.isnan(away["line_opp_gap"]) and away["width"] == 30 and away.drop("line_opp_gap").notna().all()
+
+
+def test_a_team_that_is_not_in_the_picture_still_has_its_frames(tiny_match):
+    gone = (tiny_match["team"] == "away") & ~tiny_match["is_goalkeeper"]
+    tiny_match.loc[gone, "is_visible"] = False
+    away = match_metrics(tiny_match)["away"]
+    assert away.index.tolist() == [1, 2] and away["missing"].tolist() == [10, 10] and away["width"].isna().all()
+
+
+def test_after_a_red_card_nobody_is_missing(tiny_match):
+    nine = tiny_match[tiny_match["player_id"] != "home_front_5"]     # sent off: no row, so he is not on the pitch
+    home = match_metrics(nine)["home"]
+    assert home["missing"].tolist() == [0, 0] and home["n_players"].tolist() == [9, 9]
+
+
+def test_the_direction_can_be_known_from_before(tiny_match):
+    # In the newest seconds of a live match the goalkeeper can be out of view.
+    whole = match_metrics(tiny_match)
+    direction = {team: attack_direction(tiny_match, team) for team in ("home", "away")}
+    tiny_match.loc[tiny_match["is_goalkeeper"], "is_visible"] = False
+    with pytest.raises(ValueError, match="no visible home goalkeeper"):
+        match_metrics(tiny_match)
+    live = match_metrics(tiny_match, direction)
+    for team, table in live.items():
+        assert table["gk_depth"].isna().all()
+        same = ["width", "line_height", "line_opp_gap", "ball_depth"]
+        pd.testing.assert_frame_equal(table[same], whole[team][same])
 
 
 def test_a_hidden_goalkeeper_leaves_a_gap(tiny_match):

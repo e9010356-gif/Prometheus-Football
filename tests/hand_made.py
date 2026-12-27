@@ -26,10 +26,10 @@ def a_table(*halves, fps=FPS):
             for _ in range(round(seconds * fps)):
                 frame += 1
                 now = value(frame / fps) if callable(value) else value
-                rows.append((period, frame / fps, np.nan if now is None else 10, np.nan if now is None else now))
-    table = pd.DataFrame(rows, columns=["period", "timestamp", "n_players", "value"], dtype=float,
+                rows.append((period, frame / fps, *((np.nan,) * 3 if now is None else (10, 0, now))))
+    table = pd.DataFrame(rows, columns=["period", "timestamp", "n_players", "missing", "value"], dtype=float,
                          index=range(1, len(rows) + 1))
-    return table[["period", "timestamp", "n_players"]].assign(**{metric: table["value"] for metric in METRICS})
+    return table.drop(columns="value").assign(**{metric: table["value"] for metric in METRICS})
 
 
 def players(seconds, spots=SPOTS, names=NAMES, period=1, begin=0):

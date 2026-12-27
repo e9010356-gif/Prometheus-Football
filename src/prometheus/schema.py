@@ -12,6 +12,11 @@ Coordinates: meters, origin (0, 0) = centre spot, x to the right
 (-52.5 .. 52.5), y up (-34 .. 34). Adapters keep the real sides of the
 pitch; analysis code calls normalize_direction() so that one chosen team
 always attacks to the right.
+
+A player who is on the pitch but out of view keeps his row, with is_visible =
+False: the system has to know how many players it does not see. A guess of
+where he is may stand in x and y, with a low confidence (confidence.py), but
+nothing is measured with it.
 """
 
 COLUMNS = ["period", "frame", "timestamp", "team", "player_id", "is_goalkeeper",

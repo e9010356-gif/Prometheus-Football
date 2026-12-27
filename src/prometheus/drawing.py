@@ -30,6 +30,12 @@ def save(fig, name, dpi=110):
     print("Saved:", path)
 
 
+def show():
+    """Open a window for every figure. A script only ends when all of them are closed, so say that."""
+    print("The figures are open now. Close their windows to finish.", flush=True)
+    plt.show()
+
+
 def _draw_box(ax, side, depth, half_width, color, lw):
     """Rectangle starting at the goal line of `side` (-1 left, +1 right).
     Positive depth goes into the pitch, negative depth goes behind the goal line."""

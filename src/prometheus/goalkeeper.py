@@ -29,9 +29,13 @@ LOOKS = 5000  # frames, spread evenly over the match: more of them do not change
 
 
 def time_at_the_back(match):
-    """For what share of his time is a player the deepest one of his team? One value per team, half and player."""
+    """For what share of his time is a player the deepest one of his team? One value per team, half and player.
+
+    Guessed positions count here. A goalkeeper is often out of view while the ball is far away, and the question is
+    only who stands behind the others.
+    """
     frames = np.sort(match["frame"].unique())
-    seen = match[match["is_visible"] & (match["team"] != BALL)]
+    seen = match[match["x"].notna() & (match["team"] != BALL)]
     seen = seen[seen["frame"].isin(frames[::max(1, len(frames) // LOOKS)])]
     team, half = seen["team"], seen["period"]
     together = seen["x"].groupby([team, seen["frame"]], observed=True)

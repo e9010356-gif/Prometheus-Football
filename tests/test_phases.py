@@ -169,6 +169,14 @@ def test_goalkeepers_and_guessed_positions_do_not_count():
     assert labels(play_state(match), 6, 14) == {"open play"}
 
 
+def test_a_crowd_in_the_picture_is_not_the_crowd_of_the_whole_pitch():
+    # 9 players are in the area, 6 are somewhere else in the picture and 5 are out of view: 9 of 20 are no set piece.
+    match = scene(passing(1) + [HIDDEN] * 50 + passing(2), crowd=9)
+    out = match["player_id"].isin([f"away_{i}" for i in range(5, 10)])
+    match.loc[out, ["confidence", "is_visible"]] = [0.0, False]
+    assert labels(play_state(match), 6, 14) == {"open play"}
+
+
 def test_a_live_match_gives_the_same_labels_eight_seconds_later():
     ball = (lies((-10, 0), 2) + passing(2) + [HIDDEN] * 60 + moves((-50, -5), (-50, 5), 2) + passing(1)
             + lies((-10, 0), 12) + passing(1) + [HIDDEN] * 40 + moves((52, 33), (44, 0), 15) + passing(3))

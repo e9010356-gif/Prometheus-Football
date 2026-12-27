@@ -34,6 +34,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from prometheus.confidence import ENOUGH_SEEN
 from prometheus.places import ENOUGH, FROM_CENTRE, average_places, find_places
 from prometheus.shape import BACK_LINE
 from prometheus.time_windows import between, frames_in
@@ -41,7 +42,7 @@ from prometheus.time_windows import between, frames_in
 START = 15         # minutes: with fewer the normal is less certain, and more make it no better
 REMEMBERED = 240   # seconds of play: with 180 to 300 the rest of the second half is known best
 RANGE = 2          # the normal range of a metric: this many usual distances. About 19 of 20 averages are within it
-VERSION = 1        # of the saved file: a new number when a metric gets another meaning
+VERSION = 2        # of the saved file: a new number when a metric gets another meaning, or when something is added
 
 # How far the average of one minute of play usually is from the normal (root mean square), measured by
 # minute_noise() in the two sample matches: typical values of all halves, which differ by about 15%. The first
@@ -74,10 +75,16 @@ OF_A_PLACE = [*FROM_CENTRE, "player_id", "share"]
 @dataclass
 class Normal:
     """What is normal for one team in one phase (with or without the ball)."""
-    seconds: float                      # how much play it is learned from
+    seconds: float                      # how much play it is learned from: only what was in view counts
     average: pd.Series                  # one value per metric
     places: pd.DataFrame | None = None  # one row per place: ahead, left, player_id, share (from average_places)
     changed: tuple = ()                 # what is not the same any more as in the half before (from normal_of_half)
+    unseen: float = 0.0                 # and how much more play there was, but too few players were in view
+
+    @property
+    def seen(self):
+        """The share of the play in which the team was in view."""
+        return self.seconds / (self.seconds + self.unseen) if self.seconds else 0.0
 
 
 def learn(table, rows=None, known=None):
@@ -86,13 +93,18 @@ def learn(table, rows=None, known=None):
     table: the metric table of one phase, only this part of it. Its empty frames (NaN) do not count.
     rows:  the players in the same part, from looks(). Without them only the metrics are learned, not the places.
     known: a Normal from before. Its places keep their numbers, so that both can be compared and mixed.
+
+    A metric that is missing in more than half of the play has no average. A camera that follows the ball, for
+    example, only sees the goalkeeper when the ball is near him, and he is not always that deep.
     """
     places = None
     if rows is not None:
         stands = find_places(rows, known=None if known is None else known.places)
         places = average_places(stands)[OF_A_PLACE]
-    seconds = table["n_players"].count() / frames_in(table, 1 / 60) if len(table) > 1 else 0.0
-    return Normal(seconds, table[METRICS].mean(), places)
+    per_second = frames_in(table, 1 / 60) if len(table) > 1 else np.inf
+    counts, play = table["n_players"].count(), table["missing"].count()  # frames in view, and all frames of the phase
+    average = table[METRICS].mean().where(table[METRICS].count() >= ENOUGH_SEEN * play)
+    return Normal(counts / per_second, average, places, unseen=(play - counts) / per_second)
 
 
 def own_share(seconds, before):
@@ -121,8 +133,9 @@ def mix(before, own, changed=()):
         if same_places and "places" not in changed:
             places[FROM_CENTRE] = share * places[FROM_CENTRE] + (1 - share) * before.places[FROM_CENTRE]
     # What begins anew is less certain. To be on the safe side the whole normal counts as if it all began anew.
-    seconds = own.seconds + (0 if len(changed) else min(before.seconds, REMEMBERED))
-    return Normal(seconds, average, places, tuple(changed))
+    remembered = 0 if len(changed) else min(before.seconds, REMEMBERED)
+    unseen = own.unseen + (remembered / before.seen - remembered if remembered else 0)
+    return Normal(own.seconds + remembered, average, places, tuple(changed), unseen)
 
 
 def normal_of_half(half, rows, before, phase, until=START):
@@ -283,7 +296,7 @@ def save_normals(path, match, normals):
         return json.loads(values.to_json(double_precision=3, **options))
 
     saved = [{"team": team, "phase": phase, "period": int(period), "seconds": round(float(normal.seconds), 3),
-              "average": plain(normal.average),
+              "unseen": round(float(normal.unseen), 3), "average": plain(normal.average),
               "places": plain(normal.places.rename_axis("place").reset_index(), orient="records")}
              for (team, phase, period), normal in normals.items()]
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
@@ -302,5 +315,5 @@ def load_normals(path):
         places = pd.DataFrame(one["places"], columns=["place", *OF_A_PLACE]).set_index("place")
         normals[one["team"], one["phase"], one["period"]] = Normal(
             one["seconds"], pd.Series(one["average"], dtype=float),
-            places.astype({"ahead": float, "left": float, "share": float}))
+            places.astype({"ahead": float, "left": float, "share": float}), unseen=one["unseen"])
     return normals

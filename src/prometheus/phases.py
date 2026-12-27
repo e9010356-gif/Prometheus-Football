@@ -88,9 +88,12 @@ def starts(on, period):
 
 
 def crowd_at_goal(match):
-    """Share of the visible outfield players in or next to a penalty area (the fuller one), in every frame."""
-    outfield = match[match["is_visible"] & (match["team"] != BALL) & ~match["is_goalkeeper"]]
-    here = outfield["y"].abs() < CROWD_Y
+    """Share of the outfield players in or next to a penalty area (the fuller one), in every frame.
+
+    Who is out of view does not stand there: the camera follows the ball, so it looks at a crowd around it.
+    """
+    outfield = match[(match["team"] != BALL) & ~match["is_goalkeeper"]]
+    here = outfield["is_visible"] & (outfield["y"].abs() < CROWD_Y)
     left = (here & (outfield["x"] < -CROWD_X)).groupby(outfield["frame"]).mean()  # mean of True/False = share
     right = (here & (outfield["x"] > CROWD_X)).groupby(outfield["frame"]).mean()
     return np.maximum(left, right)
@@ -123,6 +126,8 @@ def phase_tables(tables, owner, state):
     "with" keeps the open play in which the team has the ball, "without" the open
     play in which the opponents have it. All other frames stay in the table but
     are empty (NaN). The windows skip empty frames, so they work as before.
+    So `missing` has a value in every frame of the phase, and `n_players` only
+    where enough of the team is in view: that is the play that counts.
     """
     has_ball = owner.where(state == "open play")
     split = {}

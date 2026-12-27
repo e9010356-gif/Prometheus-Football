@@ -3,6 +3,7 @@
 metrica_adapter  Metrica tracking files -> the common data format
 metrica_events   Metrica event file -> the common event format
 schema           the common data formats, their checks, and the direction of play
+confidence       positions that nobody measured; how sure an answer is, or no decision
 shape            team shape in every frame
 goalkeeper       who the goalkeepers are; the goalkeeper and his last defender in every frame
 team_metrics     every metric of a match, one table per team
@@ -15,8 +16,9 @@ match_context    goals, cards, substitutions, long stoppages and half-time in on
 places           the ten average places of a team, who stands on them, and who has changed places
 zones            thirds and lanes of the pitch: words and heat maps
 normal_profile   what is normal for a team in each half, and how far the last minutes may be from it
-deviation        how far a team is from its normal at every moment, and because of what: the deviation score
+deviation        how far a team is from its normal at every moment, because of what, and how sure that is
 shuffle          a match in which nothing changes, to count false alarms
+camera           a match as a camera would see it, to find out how much has to be in view
 pitch            the size of the pitch and its markings
 display          a time and the number on a shirt as text
 drawing          what the figures in checks/ share; only this one needs the drawing library

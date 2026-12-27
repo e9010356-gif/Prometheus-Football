@@ -5,7 +5,7 @@ his own metrics in goalkeeper.py). Call it on normalize_direction(match, team),
 so the team attacks to the right and the numbers mean the same thing in
 both halves and for both teams:
 
-  n_players      visible outfield players in the frame (Day 24: confidence)
+  n_players      visible outfield players in the frame (how many are not in view: team_metrics.py)
   depth, width   max - min of x and y (the Day 4 metrics, same numbers)
   centroid_x     team centre along the pitch = block height
                  (+ = in the opponent's half, - = in its own half)

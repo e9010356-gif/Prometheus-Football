@@ -1,4 +1,5 @@
 """Metrica files become the common data format: meters, period clock, nobody invented."""
+import numpy as np
 import pytest
 
 from prometheus.metrica_adapter import load_match
@@ -48,6 +49,27 @@ def test_players_off_the_pitch_have_no_row(match):
     home = match[match["team"] == "home"]
     assert home[home["frame"] == 1]["player_id"].tolist() == ["Player11", "Player1"]
     assert home[home["frame"] == 3]["player_id"].tolist() == ["Player11", "Player12"]
+
+
+def test_a_position_that_nobody_measured_is_marked(tmp_path):
+    # Player 1 runs across the pitch. For the first 6 s and for 2 s later on his path is a line without any shaking.
+    drawn = np.isin(np.arange(400), [*range(150), *range(250, 300)])[:, None]
+    shaking = np.random.default_rng(1).normal(0, 0.0005, (400, 4))
+    path = np.array([0.2, 0.5]) + np.arange(400)[:, None] * [0.001, 0.0002] + np.where(drawn, 0, shaking[:, :2])
+    keeper = np.array([0.05, 0.5]) + shaking[:, 2:]
+    lines = HOME.split("\n")[:3]                                      # the titles and the header
+    lines += [f"1,{i + 1},{(i + 1) / 25:.2f},{keeper[i, 0]:.5f},{keeper[i, 1]:.5f},{path[i, 0]:.5f},{path[i, 1]:.5f},"
+              "NaN,NaN,0.5,0.5" for i in range(400)]
+    text = "\n".join(lines)
+    (tmp_path / "home.csv").write_text(text)
+    (tmp_path / "away.csv").write_text(text.replace("Player11", "Player25").replace("Player1,", "Player15,"))
+    match = load_match(tmp_path / "home.csv", tmp_path / "away.csv")
+    assert validate(match)
+    he = match[match["player_id"] == "Player1"].reset_index(drop=True)
+    assert not he.loc[:145, "is_visible"].any() and (he.loc[:145, "confidence"] < 0.5).all()      # too long to be used
+    assert he.loc[155:, "is_visible"].all()
+    assert he.loc[252:297, "confidence"].between(0.9, 0.99).all() and (he.loc[310:, "confidence"] == 1).all()
+    assert (match.loc[match["player_id"] == "Player11", "confidence"] == 1).all()
 
 
 def test_a_missing_ball_keeps_its_row(match):

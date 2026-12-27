@@ -24,6 +24,25 @@ def test_the_normal_is_the_average_of_the_play():
     assert normal.places is None                                     # nobody asked for them
 
 
+def test_only_what_is_in_view_counts():
+    # In 30 of the 120 seconds too few players are in view: this is play, but it teaches nothing.
+    table = a_table([(90, 40), (30, 60), (100, None)])
+    table.loc[table["width"] == 60, ["n_players", *METRICS]] = np.nan
+    normal = learn(table)
+    assert (normal.seconds, normal.unseen, normal.seen) == (90, 30, 0.75) and normal.average["width"] == 40
+    assert learn(a_table([(90, 40)])).seen == 1 and learn(a_table([(90, None)])).seen == 0
+
+
+def test_a_metric_needs_half_of_the_play():
+    # A camera that follows the ball sees the goalkeeper only when the ball is near him.
+    table = a_table([(100, 40)])
+    table.loc[table["timestamp"] > 50, "gk_depth"] = np.nan
+    assert learn(table).average["gk_depth"] == 40
+    table.loc[table["timestamp"] > 49, "gk_depth"] = np.nan
+    normal = learn(table)
+    assert np.isnan(normal.average["gk_depth"]) and normal.average.drop("gk_depth").eq(40).all()
+
+
 def test_the_normal_places_and_who_stands_there():
     rows = pd.concat([players(60), players(30, names=swapped("h3", "h4"), begin=60)])
     places = learn(a_table([(90, 40)]), rows).places
@@ -65,6 +84,15 @@ def test_its_own_play_takes_over_little_by_little():
     after = {seconds: mix(first, a_normal(seconds, 50)) for seconds in (80, 240, 720)}
     assert [normal.average["width"] for normal in after.values()] == pytest.approx([42.5, 45, 47.5])
     assert [normal.seconds for normal in after.values()] == [320, 480, 960]
+
+
+def test_what_was_not_in_view_is_mixed_as_well():
+    first, own = a_normal(600, 40), a_normal(240, 50)
+    first.unseen, own.unseen = 200, 60                               # 75% and 80% in view
+    normal = mix(first, own)
+    assert (normal.seconds, normal.unseen) == (480, pytest.approx(80 + 60))  # ten minutes count like four, unseen or not
+    anew = mix(first, own, changed=["width"])
+    assert (anew.seconds, anew.unseen) == (240, 60)
 
 
 def test_a_short_first_half_counts_for_less():
@@ -215,7 +243,7 @@ def test_the_second_half_remembers_the_first_one():
 def test_a_live_match_knows_the_same():
     rng = np.random.default_rng(4)
     table = a_table([(1500, lambda second: rng.normal(40, 5))], [(1500, lambda second: rng.normal(45, 5))])
-    table.loc[rng.random(len(table)) < 0.4, ["n_players", *METRICS]] = np.nan
+    table.loc[rng.random(len(table)) < 0.4, ["n_players", "missing", *METRICS]] = np.nan
     everything = normal_over_time(table, 5)
     for frames in (3000, 7600, 9000, 14000):
         pd.testing.assert_frame_equal(normal_over_time(table.iloc[:frames], 5), everything.iloc[:frames])
@@ -226,7 +254,7 @@ def test_against_a_slow_second_calculation(fps, minutes):
     rng = np.random.default_rng(fps + minutes)
     table = a_table([(1300, lambda second: rng.normal(40, 5))], [(1300, lambda second: rng.normal(45, 5))], fps=fps)
     away = (rng.random(len(table)) < 0.3) | (np.sin(table["timestamp"] / 30) > 0.3)
-    table.loc[away, ["n_players", *METRICS]] = np.nan
+    table.loc[away, ["n_players", "missing", *METRICS]] = np.nan
     table.loc[rng.random(len(table)) < 0.1, "width"] = np.nan        # one metric has more holes than the others
     now = normal_over_time(table, minutes)
     for frame in rng.choice(table.index, 60, replace=False):
@@ -349,10 +377,11 @@ def test_nothing_to_compare_with():
 def test_what_is_saved_comes_back(tmp_path):
     path = tmp_path / "profiles" / "match.json"                      # the folder is made on the way
     normal, never = a_normal(100, 41.23456), learn(a_table([(100, None)]), players(0))
+    normal.unseen = 25
     save_normals(path, "a match", {("home", "with", 1): normal, ("away", "without", 2): never})
     back = load_normals(path)
     assert list(back) == [("home", "with", 1), ("away", "without", 2)]
-    assert back["home", "with", 1].seconds == 100
+    assert (back["home", "with", 1].seconds, back["home", "with", 1].seen) == (100, 0.8)
     pd.testing.assert_series_equal(back["home", "with", 1].average, normal.average.round(3), check_names=False)
     pd.testing.assert_frame_equal(back["home", "with", 1].places, normal.places, check_dtype=False)
     assert back["away", "without", 2].average.isna().all() and back["away", "without", 2].places.empty

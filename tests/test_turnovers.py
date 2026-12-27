@@ -41,9 +41,9 @@ def test_a_team_closes_in_five_seconds_and_opens_in_ten(real_tables, real_turnov
             balls = real_turnovers[real_turnovers[side] == team]
             follows = average(change(around(real_tables[team], balls, ["width"], 0, 10, balls["lasts"])))["width"]
             found[team, side] = follows.loc[[5.0, 10.0]].tolist()
-    assert found["home", "lost_by"] == pytest.approx([-5.8, -3.6], abs=0.05)
+    assert found["home", "lost_by"] == pytest.approx([-5.8, -4.1], abs=0.05)
     assert found["away", "lost_by"] == pytest.approx([-5.3, -4.4], abs=0.05)
-    assert found["home", "won_by"] == pytest.approx([5.9, 11.2], abs=0.05)
+    assert found["home", "won_by"] == pytest.approx([6.3, 11.2], abs=0.05)
     assert found["away", "won_by"] == pytest.approx([7.6, 13.5], abs=0.05)
 
 

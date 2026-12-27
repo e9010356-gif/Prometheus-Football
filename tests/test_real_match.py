@@ -47,13 +47,14 @@ def test_back_line_per_half(real_tables):
     columns = ["line_height", "line_opp_gap"]
     home = real_tables["home"].groupby("period")[columns].mean()
     away = real_tables["away"].groupby("period")[columns].mean()
-    assert home.to_numpy().ravel().tolist() == pytest.approx([42.30, 17.82, 36.45, 16.84], abs=0.006)
-    assert away.to_numpy().ravel().tolist() == pytest.approx([34.63, 16.98, 40.80, 17.01], abs=0.006)
+    assert home.to_numpy().ravel().tolist() == pytest.approx([41.88, 18.06, 35.58, 17.13], abs=0.006)
+    assert away.to_numpy().ravel().tolist() == pytest.approx([34.72, 17.27, 40.87, 17.45], abs=0.006)
 
 
 @pytest.mark.parametrize("team, goalkeeper, path", [("home", "Player11", HOME_PATH), ("away", "Player25", AWAY_PATH)])
 def test_goalkeeper_metrics_match_the_first_version_in_every_frame(real_tables, team, goalkeeper, path):
-    # first_days/metrics.py measures the same things in another way (wide table, one half at a time).
+    # first_days/metrics.py measures the same things in another way (wide table, one half at a time). It does not
+    # know that some positions were only filled in, so it also has a value where the engine gives no answer.
     from metrics import get_outfield_players, goalkeeper_distance, last_defender_gap, own_goal_x
     wide, halves = load_tracking(path), []
     for period in (1, 2):
@@ -65,8 +66,12 @@ def test_goalkeeper_metrics_match_the_first_version_in_every_frame(real_tables, 
     old = pd.concat(halves).rename(columns={"line_depth": "last_defender_depth", "gap": "gk_gap"})
     new = real_tables[team]
     columns = ["gk_goal_distance", "gk_depth", "last_defender_depth", "gk_gap"]
-    assert np.allclose(new[columns], old[columns], rtol=0, atol=1e-9)
-    assert (new["last_defender"] == old["last_defender"]).all()
+    whole = (new["missing"] == 0).to_numpy()
+    measured = new.loc[whole, columns].notna()
+    assert whole.mean() > 0.9 and measured.mean().min() > 0.92
+    both = [table[whole][columns].where(measured, 0) for table in (new, old)]
+    assert np.allclose(*both, rtol=0, atol=1e-9)
+    assert (new["last_defender"] == old["last_defender"])[whole].all()
 
 
 @pytest.mark.parametrize("minutes", WINDOWS)
@@ -82,7 +87,7 @@ def test_a_live_match_gives_the_same_averages(real_tables, minutes):
 
 def test_noise_floor_of_the_back_line(real_tables):
     floor = noise_floor(real_tables["home"], ["line_height", "line_opp_gap"], 5)
-    assert floor.tolist() == pytest.approx([15.4, 3.4], abs=0.05)
+    assert floor.tolist() == pytest.approx([15.6, 2.2], abs=0.05)
 
 
 def tracked(match, frames, players):
@@ -138,16 +143,16 @@ def test_passes_shots_and_goals_per_half(real_events):
 def test_the_passing_team_has_the_ball(real_possession, real_events):
     # The events say whose ball it is, the rule only sees positions.
     passes = real_events[real_events["type"] == "pass"]
-    assert (real_possession.loc[passes["frame"]].to_numpy() == passes["team"].to_numpy()).sum() == 914      # of 961
+    assert (real_possession.loc[passes["frame"]].to_numpy() == passes["team"].to_numpy()).sum() == 908      # of 961
     arrived = passes[passes["outcome"] == "complete"]
     at_the_end = real_possession.loc[arrived["end_frame"]].to_numpy()
-    assert (at_the_end == arrived["team"].to_numpy()).sum() == 744                                          # of 750
+    assert (at_the_end == arrived["team"].to_numpy()).sum() == 741                                          # of 750
 
 
 def test_possession_per_half(real_match, real_possession):
     period = real_match[real_match["team"] == BALL].set_index("frame")["period"]
     share = 100 * (real_possession.dropna() == "home").groupby(period).mean()
-    assert share.tolist() == pytest.approx([48.6, 56.6], abs=0.05)
+    assert share.tolist() == pytest.approx([48.4, 56.4], abs=0.05)
 
 
 @pytest.mark.parametrize("seconds", [20, 47.4, 90])
@@ -191,14 +196,14 @@ def test_each_team_with_and_without_the_ball(real_phases):
     columns = ["line_height", "width", "ball_distance"]
     found = {(team, phase): table[columns].mean().tolist() for team, split in real_phases.items()
              for phase, table in split.items()}
-    assert found["home", "with"] == pytest.approx([39.79, 47.36, 2.24], abs=0.01)
-    assert found["home", "without"] == pytest.approx([31.72, 36.63, 5.95], abs=0.01)
-    assert found["away", "with"] == pytest.approx([43.87, 49.47, 2.18], abs=0.01)
+    assert found["home", "with"] == pytest.approx([39.81, 47.10, 2.24], abs=0.01)
+    assert found["home", "without"] == pytest.approx([31.73, 36.35, 5.95], abs=0.01)
+    assert found["away", "with"] == pytest.approx([43.89, 49.47, 2.18], abs=0.01)
     assert found["away", "without"] == pytest.approx([36.47, 38.46, 5.72], abs=0.01)
 
 
 def test_the_width_without_the_ball_is_calmer_than_the_mixture(real_tables, real_phases):
-    for team, mixed, alone in (("home", 8.4, 4.7), ("away", 8.8, 5.0)):
+    for team, mixed, alone in (("home", 7.7, 5.5), ("away", 9.2, 5.0)):
         without = real_phases[team]["without"]
         assert noise_floor(real_tables[team], ["width"], 5)["width"] == pytest.approx(mixed, abs=0.05)
         assert noise_floor(without, ["width"], 5, PHASE_COVERAGE)["width"] == pytest.approx(alone, abs=0.05)
@@ -331,8 +336,8 @@ def test_the_ten_places_of_each_team_and_who_stands_there(real_looks):
     for key, rows in real_looks.items():
         average = average_places(find_places(rows, rows["period"]), ["period"])
         moved[key], names[key] = places_moved(average, 1, 2).mean(), [shirts(average.loc[period]) for period in (1, 2)]
-    assert moved == pytest.approx({("home", "with"): 1.58, ("home", "without"): 1.42,
-                                   ("away", "with"): 2.68, ("away", "without"): 3.54}, abs=0.006)
+    assert moved == pytest.approx({("home", "with"): 1.68, ("home", "without"): 1.39,
+                                   ("away", "with"): 2.68, ("away", "without"): 3.60}, abs=0.006)
     assert names["home", "without"] == [[3, 2, 4, 1, 7, 6, 5, 8, 10, 9], [3, 2, 4, 7, 12, 6, 5, 8, 9, 9]]
     assert names["away", "without"] == [[15, 16, 17, 18, 20, 22, 21, 19, 23, 24],
                                         [15, 16, 20, 17, 21, 27, 18, 18, 23, 23]]
@@ -373,8 +378,8 @@ def test_home_substitutes_play_somewhere_else_and_away_substitutes_take_the_old_
         way = average.loc[("after", new), ["ahead", "left"]] - average.loc[("before", old), ["ahead", "left"]]
         found[change.player_id] = round(np.hypot(*way)), average.loc[("after", old), "player_id"]
     # How far the substitute plays from the old place (m), and who stands there now.
-    assert found == {"Player12": (24, "Player7"), "Player13": (22, "Player12"), "Player14": (30, "Player9"),
-                     "Player26": (2, "Player26"), "Player27": (5, "Player27"), "Player28": (4, "Player28")}
+    assert found == {"Player12": (24, "Player7"), "Player13": (15, "Player12"), "Player14": (29, "Player9"),
+                     "Player26": (3, "Player26"), "Player27": (5, "Player27"), "Player28": (4, "Player28")}
 
 
 def test_the_position_of_a_player_next_to_the_pitch_is_filled_in(real_match, real_state):
@@ -404,8 +409,8 @@ def test_what_is_normal_for_each_team(real_normals):
     columns = ["width", "line_height", "ball_distance"]
     found = {(team, period): [normal.seconds, *normal.average[columns]]
              for (team, phase, period), normal in normals.items() if phase == "without"}
-    assert found["home", 1] == pytest.approx([285.60, 35.18, 34.11, 5.69], abs=0.006)
-    assert found["home", 2] == pytest.approx([482.12, 36.03, 30.92, 5.92], abs=0.006)
+    assert found["home", 1] == pytest.approx([285.60, 35.17, 34.11, 5.69], abs=0.006)
+    assert found["home", 2] == pytest.approx([482.12, 35.98, 30.93, 5.92], abs=0.006)
     assert found["away", 1] == pytest.approx([155.40, 36.10, 38.99, 5.16], abs=0.006)
     assert found["away", 2] == pytest.approx([466.32, 38.15, 34.85, 5.17], abs=0.006)
     # Player 1 is the right back of the home team until he is hurt. After half-time it is player 7, at once.
@@ -427,7 +432,7 @@ def test_most_averages_are_within_the_normal_range(real_phases):
                 values.append((away / usual_distance(phase, seconds, normal["seconds"])).to_numpy().ravel())
         values = np.concatenate(values)
         inside[minutes] = (np.abs(values[~np.isnan(values)]) <= RANGE).mean()
-    assert inside == pytest.approx({1: 0.939, 5: 0.927, 10: 0.933}, abs=0.002)
+    assert inside == pytest.approx({1: 0.939, 5: 0.927, 10: 0.935}, abs=0.002)
 
 
 def test_the_noise_of_this_match_is_the_noise_of_the_table(real_phases):
@@ -461,7 +466,7 @@ def test_a_live_match_has_the_same_normal(real_phases):
 
 def test_the_places_leave_the_normal_when_the_away_team_changes(real_looks, real_normals):
     # In minutes 40 to 45 of the first half (test above: 40:03). No other five minutes with that much play are so far.
-    for phase, expected in (("without", 5.6), ("with", 6.5)):
+    for phase, expected in (("without", 5.4), ("with", 8.0)):
         rows, normal = real_looks["away", phase], real_normals[0]["away", phase, 1].places
         away = {}
         for begin in range(15, 45, 5):
@@ -471,7 +476,7 @@ def test_the_places_leave_the_normal_when_the_away_team_changes(real_looks, real
                 way = settle(part, normal)[0][FROM_CENTRE] - normal[FROM_CENTRE]
                 away[begin] = np.hypot(way["ahead"], way["left"]).mean()
         assert max(away, key=away.get) == 40 and away[40] == pytest.approx(expected, abs=0.05)
-        assert max(value for begin, value in away.items() if begin != 40) < 0.65 * expected
+        assert max(value for begin, value in away.items() if begin != 40) < 0.67 * expected
 
 
 def test_how_far_each_team_is_from_its_normal(real_scores):
@@ -482,22 +487,38 @@ def test_how_far_each_team_is_from_its_normal(real_scores):
             found[team, phase, period] = ((half["score"] > 1).sum(), len(half), round(most["score"], 1),
                                           mmss(most["timestamp"]), most["what"])
     assert found == {
-        ("home", "with", 1): (2, 28, 1.1, "39:00", "gk_depth"),
-        ("home", "with", 2): (0, 45, 0.9, "23:00", "line_opp_gap"),
-        ("home", "without", 1): (0, 21, 1.0, "47:00", "stretch_index"),
-        ("home", "without", 2): (5, 45, 1.1, "38:00", "mid_att_gap"),
-        ("away", "with", 1): (3, 21, 1.1, "44:00", "places"),
-        ("away", "with", 2): (4, 45, 1.2, "40:00", "def_mid_gap"),
-        ("away", "without", 1): (7, 28, 1.3, "47:00", "places"),
-        ("away", "without", 2): (14, 45, 1.3, "34:00", "ball_distance"),
+        ("home", "with", 1): (2, 27, 1.1, "39:00", "gk_depth"),
+        ("home", "with", 2): (0, 44, 0.9, "23:00", "line_opp_gap"),
+        ("home", "without", 1): (0, 20, 1.0, "47:00", "stretch_index"),
+        ("home", "without", 2): (3, 43, 1.1, "38:00", "mid_att_gap"),
+        ("away", "with", 1): (4, 20, 1.3, "45:00", "places"),
+        ("away", "with", 2): (4, 43, 1.2, "40:00", "def_mid_gap"),
+        ("away", "without", 1): (8, 27, 1.3, "47:00", "places"),
+        ("away", "without", 2): (16, 44, 1.3, "20:00", "places"),
     }
+
+
+def test_how_sure_the_answers_are_and_why_there_is_none(real_scores):
+    every = pd.concat(real_scores.values())
+    assert every["confidence"].value_counts().to_dict() == {"high": 208, "medium": 48, "low": 12}
+    assert every["no_decision"].value_counts().to_dict() == {"normal not known yet": 60, "too little play": 14,
+                                                             "nothing new": 10}
+    assert (every["score"].notna() == every["confidence"].notna()).all()
+    assert (every["confidence"].notna() == every["no_decision"].isna()).all()
+    # Nearly everybody is in view all the time, so here the confidence only depends on how much is played.
+    assert every["seen"].min() == 1 and every.loc[every["confidence"] == "low", "seconds"].max() < 45
+    # "Nothing new" are the last minutes of the four longest interruptions of the match, for one of the phases each.
+    waits = every[every["no_decision"] == "nothing new"]
+    assert sorted(set(zip(waits["period"], (waits["timestamp"] / 60).astype(int)))) == [(1, 28), (2, 13), (2, 28)]
+    assert waits["age"].between(120, 160).all()
 
 
 def test_the_score_finds_the_change_that_no_metric_sees(real_scores):
     # The away team changes its places at 40:03 of the first half. From 43:00 on most of the last 5 minutes are new.
     scores = real_scores["away", "without"]
     late = scores[(scores["period"] == 1) & (scores["timestamp"] >= 43 * 60)]
-    assert len(late) == 5 and (late["score"] > 1.1).all() and (late["what"] == "places").all()
+    assert len(late) == 5 and (late["score"] > 1.05).all() and (late["what"] == "places").all()
+    assert (late["confidence"] == "high").all()
     # All 13 metrics stay in their own normal range, only the width is a little outside at 43:00.
     outside = late[METRICS].abs() > RANGE / LIMIT
     assert outside.sum().sum() == 1 and outside["width"].iloc[0]
@@ -520,17 +541,17 @@ def test_what_is_different_after_half_time(real_phases, real_looks, real_normals
         # Home is ahead in nearly all of both halves. Without the few other minutes it is the same.
         ahead = whole_halves(real_phases[team][phase], rows, score["home_state"] == "ahead")
         same[team, phase] = farthest(compare(ahead[2], ahead[1], phase))
-    assert found == {("home", "with"): (0.68, "centroid_y", 1.6), ("home", "without"): (0.94, "mid_att_gap", 1.4),
-                     ("away", "with"): (1.23, "def_mid_gap", 2.7), ("away", "without"): (1.21, "ball_distance", 3.5)}
+    assert found == {("home", "with"): (0.60, "centroid_y", 1.7), ("home", "without"): (0.92, "mid_att_gap", 1.4),
+                     ("away", "with"): (1.25, "def_mid_gap", 2.7), ("away", "without"): (1.21, "ball_distance", 3.6)}
     assert {key: what for key, (_, what) in same.items()} == {key: what for key, (_, what, _) in found.items()}
-    assert [distance for distance, _ in same.values()] == pytest.approx([0.72, 0.88, 1.21, 1.26], abs=0.006)
+    assert [distance for distance, _ in same.values()] == pytest.approx([0.63, 0.86, 1.23, 1.26], abs=0.006)
     assert all(normal.changed == () for normal in real_normals[0].values())  # not yet sure after 15 minutes
 
 
 def test_a_change_like_that_would_be_seen_at_half_time(real_phases, real_looks):
     # The minutes from 40:31 to half-time against those until 40:03, as if they were two halves: only seven minutes,
     # but far enough. In the second half this would not be mixed with the first one (normal_of_half).
-    for phase, expected in (("without", 1.32), ("with", 1.21)):
+    for phase, expected in (("without", 1.34), ("with", 1.20)):
         table, rows = real_phases["away"][phase], real_looks["away", phase]
         first, players = table[table["period"] == 1], rows[rows["period"] == 1]
         before = learn(between(first, 0, 40.05), between(players, 0, 40.05))

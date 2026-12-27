@@ -35,7 +35,8 @@ def test_a_team_that_never_changes():
     assert minutes.agg(["min", "max", "size"]).to_numpy().tolist() == [[5, 30, 26]] * 2
     assert (scores["timestamp"] / 60)[known].groupby(scores["period"]).min().tolist() == [20, 5]
     assert (scores.loc[known, "score"] < 1e-9).all() and (scores["seconds"] == 300).all()
-    assert scores.columns.tolist() == ["period", "timestamp", "seconds", *PARTS, "score", "what", "now", "normal"]
+    assert scores.columns.tolist() == ["period", "timestamp", "seconds", "seen", "age", "confidence", "no_decision",
+                                       *PARTS, "score", "what", "now", "normal"]
     assert team[0].loc[scores.index, "timestamp"].tolist() == scores["timestamp"].tolist()  # the index is the frame
 
 
@@ -75,6 +76,7 @@ def test_no_answer_with_too_little_play():
     for minute in (30, 31):                                          # 10 s and nothing
         now = at(scores, 1, minute)
         assert now[[*PARTS, "score", "now", "normal"]].isna().all() and pd.isna(now["what"])
+        assert now["no_decision"] == "too little play" and pd.isna(now["confidence"])
 
 
 @pytest.mark.parametrize("parts, moments", [([(200, 40)], 0), ([(400, None), (1, 40)], 2)])
@@ -91,6 +93,76 @@ def test_how_much_play_is_enough(minutes, play, answer):
     scores = deviation(*team, "with", minutes=minutes, before=a_normal(600, 40))
     now = at(scores, 1, 15 + minutes)
     assert now["seconds"] == play and pd.notna(now["score"]) == answer
+
+
+# ---------------------------------------------------------------- how sure, or no decision
+
+def hidden(table, begin, end, share):
+    """In this share of the seconds between two minutes too few players are in view."""
+    second = np.ceil(table["timestamp"])
+    gone = (second > 60 * begin) & (second <= 60 * end) & (second % 20 < 20 * share)
+    table.loc[gone, ["n_players", *METRICS]] = np.nan
+    return table
+
+
+@pytest.mark.parametrize("share, answer", [(0.05, "high"), (0.1, "high"), (0.15, "medium"), (0.3, "medium"),
+                                           (0.35, "low"), (0.5, "low"), (0.55, "too few players in view")])
+def test_the_fewer_players_are_in_view_the_less_sure_it_is(share, answer):
+    table, rows = a_team([(1800, 40)])
+    for begin, end in ((25, 30), (0, 15)):                           # in the last minutes, or while it is learned
+        now = at(deviation(hidden(table.copy(), begin, end, share), rows, "with", every=5), 1, 30)
+        assert now["seen"] == pytest.approx(1 - share)
+        assert answer in (now["confidence"], now["no_decision"])
+        assert pd.isna(now["score"]) == (answer not in ("high", "medium", "low"))
+    # At the other moments it is as sure as before.
+    assert at(deviation(hidden(table.copy(), 25, 30, share), rows, "with", every=5), 1, 25)["confidence"] == "high"
+
+
+@pytest.mark.parametrize("play, answer", [(60, "high"), (59, "medium"), (45, "medium"), (44, "low"), (30, "low")])
+def test_little_play_is_less_sure(play, answer):
+    team = a_team([(900, 40), (300 - play, None), (play, 40)])
+    assert at(deviation(*team, "with", every=5, before=a_normal(600, 40)), 1, 20)["confidence"] == answer
+
+
+def test_a_normal_from_little_play_is_less_sure():
+    # In the first 15 minutes the team had the ball for 40 s, and never again: nothing else can be compared with it.
+    now = at(deviation(*a_team([(40, 40), (860, None), (300, 40)]), "with"), 1, 20)
+    assert now["seconds"] == 300 and now["confidence"] == "low"
+    now = at(deviation(*a_team([(20, 40), (880, None), (300, 40)]), "with"), 1, 20)
+    assert now["no_decision"] == "normal not known yet" and pd.isna(now["score"])
+
+
+def test_no_decision_when_there_is_nothing_new():
+    scores = deviation(*a_team([(1500, 40), (300, None), (60, 40)]), "with")
+    moments = [at(scores, 1, minute) for minute in (25, 26, 27, 28, 29, 31)]
+    assert [now["age"] for now in moments] == [0, 60, 120, 180, 240, 0]
+    assert [now["no_decision"] for now in moments[3:5]] == ["nothing new"] * 2    # there was a minute of play before
+    assert all(pd.isna(now["no_decision"]) for now in moments[:3] + moments[5:]) and moments[3]["seconds"] == 120
+    assert pd.isna(moments[3]["score"]) and pd.isna(moments[3]["confidence"])
+
+
+def test_it_says_whether_too_little_is_played_or_too_little_is_seen():
+    # 60 s of play in the last minutes, but for 40 of them too few players are in view.
+    table, rows = a_team([(1500, 40), (240, None), (60, 40)])
+    table.loc[table["timestamp"] > 1760, ["n_players", *METRICS]] = np.nan
+    now = at(deviation(table, rows, "with"), 1, 30)
+    assert now["seconds"] == 20 and now["no_decision"] == "too few players in view"
+    now = at(deviation(*a_team([(1500, 40), (280, None), (20, 40)]), "with"), 1, 30)
+    assert now["seconds"] == 20 and now["no_decision"] == "too little play"
+
+
+def test_the_first_half_is_no_news_for_the_second_one():
+    scores = deviation(*a_team([(1500, 40)], [(400, None), (300, 40)]), "with")
+    assert np.isnan(at(scores, 2, 5)["age"]) and at(scores, 2, 5)["no_decision"] == "too little play"
+    assert at(scores, 2, 10)["age"] == 0
+
+
+def test_while_it_learns_there_is_no_decision():
+    scores = deviation(*a_team([(1500, 40)], [(600, 40)]), "with")
+    first = scores[scores["period"] == 1]
+    learning = first["timestamp"] < 1200
+    assert set(first.loc[learning, "no_decision"]) == {"normal not known yet"} and learning.sum() == 15
+    assert set(first.loc[~learning, "confidence"]) == set(scores.loc[scores["period"] == 2, "confidence"]) == {"high"}
 
 
 # ---------------------------------------------------------------- two halves

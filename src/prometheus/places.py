@@ -8,14 +8,15 @@ substitute often plays somewhere else, and teammates move over (Day 19).
 So a team is described by its places, not by its names:
 
   1. Once per second of play, look where the players stand, measured from the centre of the team. The
-     whole team goes up and down the pitch with the ball, and that would hide its shape.
+     whole team goes up and down the pitch with the ball, and that would hide its shape. Without one of
+     its players the centre would be somewhere else, so all of them have to be in view.
   2. In every look each player gets one place, so that the whole team fits best, whoever it is.
   3. Every place moves to the average of the players who stood on it. Repeat 2 and 3 until nothing changes.
 
 What comes out are ten places and, for every second, who stands where. In the literature this is called
 role assignment (Bialkowski et al., 2014). It needs a map to start from, but which one matters little:
-without the ball, 8 other starting points gave the same places for all four teams of the two sample
-matches, and with the ball, when the players roam more, in 24 of 32 trials (checks/plot_places.py).
+without the ball, 8 other starting points for each of the four teams of the two sample matches gave the
+same places in 29 of 32 trials, and with the ball, when the players roam more, in 22 (checks/plot_places.py).
 
   looks()           the players once per second, measured from the centre of their team
   give_places()     who stands on which place, when the places are known
@@ -46,10 +47,16 @@ def looks(view, table, team):
 
     x, y are the position on the pitch. ahead, left are the same position measured from the centre of the
     team, in meters: ahead = towards the opponents' goal, left = towards its own left wing. Only frames with
-    the usual number of players are used (ten, or nine after a red card).
+    the whole team in view are used, and with the usual number of players (ten, or nine after a red card).
+
+    A look is always taken on the full second of the clock. So what is seen now does not depend on whether some
+    frame half an hour ago has counted.
     """
-    usual = table["n_players"].mode().max()  # no frame that counts: NaN, and nothing is equal to that
-    chosen = table.index[table["n_players"] == usual][::frames_in(table, 1 / 60)]
+    per_second = frames_in(table, 1 / 60)
+    complete = table["n_players"].where(table["missing"] == 0)
+    usual = complete.mode().max()  # no frame that counts: NaN, and nothing is equal to that
+    full_second = (table["timestamp"] * per_second).round() % per_second == 0
+    chosen = table.index[(complete == usual) & full_second]
     rows = outfield_rows(view[view["frame"].isin(chosen)], team).sort_values("frame", kind="stable")
     rows = rows[["period", "frame", "timestamp", "player_id", "x", "y"]].astype({"player_id": str})
     from_centre = rows[["x", "y"]] - rows.groupby("frame")[["x", "y"]].transform("mean")

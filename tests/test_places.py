@@ -37,7 +37,7 @@ def a_team(*parts, centre=lambda frame: (0.0, 0.0), players=NAMES):
     outfield = match[(match["team"] == "home") & ~match["is_goalkeeper"]]
     table = outfield.groupby("frame").agg(period=("period", "first"), timestamp=("timestamp", "first"),
                                           n_players=("x", "size")).astype({"n_players": float})
-    return match, table
+    return match, table.assign(missing=0)
 
 
 def the_looks(*parts, **options):
@@ -62,17 +62,17 @@ def spots_of(average):
 
 def test_one_look_per_second_measured_from_the_centre_of_the_team():
     rows = the_looks((4, SPOTS, NAMES), centre=lambda frame: (frame, -frame))  # the whole team walks away
-    assert rows["frame"].unique().tolist() == [1, 6, 11, 16]
+    assert rows["frame"].unique().tolist() == [5, 10, 15, 20]                  # on every full second of the clock
     assert set(rows["player_id"]) == set(NAMES)                                # no goalkeeper, no opponents, no ball
     first = rows[rows["player_id"] == "h1"]
-    assert first[["x", "y"]].to_numpy().tolist() == [[-12, 4], [-7, -1], [-2, -6], [3, -11]]
+    assert first[["x", "y"]].to_numpy().tolist() == [[-8, 0], [-3, -5], [2, -10], [7, -15]]
     assert first[["ahead", "left"]].to_numpy().tolist() == [[-13, 5]] * 4
 
 
 def test_empty_frames_of_the_table_do_not_count():
     match, table = a_team((10, SPOTS, NAMES))
     table.loc[(table.index <= 7) | (table.index > 27), "n_players"] = np.nan  # another phase, or the game is stopped
-    assert looks(match, table, "home")["frame"].unique().tolist() == [8, 13, 18, 23]
+    assert looks(match, table, "home")["frame"].unique().tolist() == [10, 15, 20, 25]
 
 
 def test_only_frames_with_the_usual_number_of_players():
@@ -90,8 +90,19 @@ def test_only_frames_with_the_usual_number_of_players():
 def test_nobody_sees_a_player():
     match, table = a_team((3, SPOTS, NAMES))
     match.loc[(match["player_id"] == "h1") & (match["frame"] <= 5), "is_visible"] = False
-    table.loc[table.index <= 5, "n_players"] = 9
-    assert looks(match, table, "home")["frame"].unique().tolist() == [6, 11]
+    table.loc[table.index <= 5, ["n_players", "missing"]] = [9, 1]
+    assert looks(match, table, "home")["frame"].unique().tolist() == [10, 15]
+    # Also when nine is what is seen most of the time: he is on the pitch, so this is no red card.
+    table.loc[table.index <= 10, ["n_players", "missing"]] = [9, 1]
+    assert looks(match, table, "home")["frame"].unique().tolist() == [15]
+
+
+def test_a_look_does_not_depend_on_what_was_seen_before():
+    # Without the first three frames the same moments are looked at later on, not other ones.
+    match, table = a_team((10, SPOTS, NAMES))
+    whole = looks(match, table, "home")
+    table.loc[table.index <= 3, "n_players"] = np.nan
+    pd.testing.assert_frame_equal(looks(match, table, "home"), whole)
 
 
 def test_the_order_of_the_rows_does_not_matter():
@@ -193,7 +204,7 @@ def test_a_change_is_not_hidden_when_the_players_roam():
     own = places_moved(average_places(find_places(rows, part).assign(part=part), ["part"]), 1, 2).mean()
     common = places_moved(average_places(find_places(rows).assign(part=part), ["part"]), 1, 2).mean()
     assert abs(own - truth) < 0.5
-    assert common < truth - 0.7
+    assert common < truth - 0.6
     # The same when the first part is known already and the second one begins with its places.
     known = average_places(find_places(rows[part == 1]))
     way = average_places(find_places(rows[part == 2], known=known))[["ahead", "left"]] - known[["ahead", "left"]]

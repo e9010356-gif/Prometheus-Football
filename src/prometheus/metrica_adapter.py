@@ -1,6 +1,7 @@
 """Metrica Sports files -> the common data format (schema.py), in meters."""
 import pandas as pd
 
+from prometheus.confidence import mark_guesses
 from prometheus.goalkeeper import find_goalkeepers
 from prometheus.pitch import PITCH_LENGTH, PITCH_WIDTH
 from prometheus.schema import BALL, COLUMNS
@@ -10,6 +11,8 @@ FPS = 25  # Metrica tracking data: 25 frames per second
 # Metrica Sample_Game_1
 HOME_PATH = "data/raw/Sample_Game_1_RawTrackingData_Home_Team.csv"
 AWAY_PATH = "data/raw/Sample_Game_1_RawTrackingData_Away_Team.csv"
+
+ROUNDING = (1e-5 * PITCH_LENGTH, 1e-5 * PITCH_WIDTH)  # the files have 5 digits: about 1 mm
 
 
 def meters_x(values):
@@ -91,8 +94,9 @@ def to_common_schema(home, away):
     - The ball keeps a row in every frame. When it is missing, x and y stay
       NaN and is_visible is False, so the gap stays visible (it is not filled).
       Both files carry the same ball columns, so the ball comes from 'home'.
-    - Metrica positions are measured, not estimated: confidence 1.0
-      (0.0 for a missing ball).
+    - A measured position has confidence 1.0, a missing ball 0.0. Metrica does
+      not say that some player positions are only filled in, because he was out
+      of view. mark_guesses() finds them; after a long gap he is not visible.
     - Metrica does not tell who the goalkeepers are: they are found by where they stand.
     """
     parts = []
@@ -113,6 +117,7 @@ def to_common_schema(home, away):
 
     long["is_visible"] = long["x"].notna() & long["y"].notna()
     long["confidence"] = long["is_visible"].astype(float)
+    long = mark_guesses(long, ROUNDING)
     long["is_goalkeeper"] = find_goalkeepers(long)
 
     # Time order, like a live stream: all objects of frame 1, then frame 2, ...
