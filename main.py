@@ -5,8 +5,8 @@
 Load the match and its events, check both, measure both teams in every frame,
 tell who has the ball and when the game is stopped, compare each team with and
 without the ball in open play, find its average places and who stands there,
-learn what is normal for it and how far from that it is through the match,
-follow its shape in the seconds after the ball changes hands, count passes,
+learn what is normal for it, how far from that it is through the match and how
+sure that is, follow its shape in the seconds after the ball changes hands, count passes,
 shots and goals, and list what happens around the game (goals, substitutions,
 cards). The next steps (change detection, report) will plug in here.
 """
@@ -14,6 +14,7 @@ import time
 
 import pandas as pd
 
+from prometheus.confidence import LEVELS
 from prometheus.deviation import MINUTES, common_state, deviation, farthest, whole_halves
 from prometheus.display import mmss, number
 from prometheus.event_metrics import half_totals, pressing
@@ -65,7 +66,7 @@ EVENT_SUMMARY = {
 
 
 def describe(match):
-    """Print how long each half is, how often the ball is visible, and who the goalkeepers are."""
+    """Print how long each half is, how often the ball is visible, who the goalkeepers are, and what nobody measured."""
     for period, rows in match.groupby("period"):
         ball = rows[rows["team"] == BALL]  # one ball row per frame
         print(f"  period {period}: {mmss(rows['timestamp'].max())}, {len(ball):,} frames, "
@@ -73,6 +74,9 @@ def describe(match):
     keepers = match[match["is_goalkeeper"]]
     names = {team: keepers.loc[keepers["team"] == team, "player_id"].unique() for team in TEAMS}
     print("  goalkeepers: " + ", ".join(f"{team} {' and '.join(map(number, names[team]))}" for team in TEAMS))
+    players = match[match["team"] != BALL]
+    print(f"  {(players['confidence'] < 1).mean():.1%} of the player positions were not measured but filled in; "
+          f"the longer gaps, {(~players['is_visible']).mean():.1%}, are not used")
 
 
 def describe_play(state, owner, table):
@@ -132,6 +136,15 @@ def farthest_moments(scores):
                 "at": mmss(most["timestamp"]), "because of": PARTS[most["what"]],
                 "it is": f"{most['now']:.1f}", "normal": f"{most['normal']:.1f}"}
     return pd.DataFrame.from_dict(rows, orient="index")
+
+
+def print_confidence(scores):
+    """Print how sure the answers of deviation() are, and why there is none at the other moments."""
+    every = pd.concat(scores.values())
+    sure = every["confidence"].value_counts().reindex(list(LEVELS), fill_value=0)
+    print("How sure is that? Confidence " + ", ".join(f"{name} {count}" for name, count in sure.items())
+          + f"; no decision {every['no_decision'].notna().sum()} ("
+          + ", ".join(f"{why} {count}" for why, count in every["no_decision"].value_counts().items()) + ")")
 
 
 def half_time_changes(phases, seen, remembered, score):
@@ -261,6 +274,7 @@ def main():
           "1 = the edge:\nwhen nothing changes, 19 of 20 moments are nearer than that. The first half has to learn "
           f"first, until {START + MINUTES}:00.")
     print(farthest_moments(scores).to_string())
+    print_confidence(scores)
 
     print("\nWhat is different after half-time: the whole second half against the whole first one, 1 = the edge:")
     print(half_time_changes(phases, seen, remembered, score).to_string())
