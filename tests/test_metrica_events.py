@@ -36,6 +36,12 @@ def test_a_pass_from_start_to_end(load):
     assert (event["end_x"], event["end_y"]) == pytest.approx((10.5, 17))     # y points up
 
 
+def test_a_space_in_a_name_does_not_make_another_player(load):
+    # In the second sample match he is called "Player 26" in both files.
+    event = load("Away,PASS,,1,25,1.0,50,2.0,Player 26,Player 26,0.5,0.5,0.6,0.25").iloc[0]
+    assert (event["player_id"], event["receiver_id"]) == ("Player26", "Player26")
+
+
 def test_the_clock_is_the_clock_of_the_tracking_data(load):
     events = load("Away,PASS,,2,125,5.0,150,6.0,Player20,Player21,0.5,0.5,0.5,0.5")
     assert (events["timestamp"][0], events["end_timestamp"][0]) == pytest.approx((1.0, 2.0))  # restarts at half-time

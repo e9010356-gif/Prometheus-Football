@@ -1,7 +1,10 @@
 """Prometheus - the engine.
 
+matches          the open matches by name, whoever has published them
 metrica_adapter  Metrica tracking files -> the common data format
 metrica_events   Metrica event file -> the common event format
+dfl_adapter      Bundesliga files -> one small file per match -> the common data format
+dfl_events       Bundesliga events -> the common event format, at the moment in which they really happen
 schema           the common data formats, their checks, and the direction of play
 confidence       positions that nobody measured; how sure an answer is, or no decision
 shape            team shape in every frame

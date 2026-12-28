@@ -72,6 +72,13 @@ def test_a_position_that_nobody_measured_is_marked(tmp_path):
     assert (match.loc[match["player_id"] == "Player11", "confidence"] == 1).all()
 
 
+def test_a_space_in_a_name_does_not_make_another_player(tmp_path):
+    # In the second sample match the header says "Player 26".
+    (tmp_path / "home.csv").write_text(HOME.replace("Player12", "Player 12"))
+    (tmp_path / "away.csv").write_text(AWAY)
+    assert "Player12" in set(load_match(tmp_path / "home.csv", tmp_path / "away.csv")["player_id"])
+
+
 def test_a_missing_ball_keeps_its_row(match):
     ball = match[match["team"] == BALL]
     assert ball["is_visible"].tolist() == [True, False, True]

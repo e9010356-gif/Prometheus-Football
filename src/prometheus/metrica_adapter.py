@@ -39,8 +39,9 @@ def load_tracking(path):
     for i in range(len(columns)):
         col = columns[i]
         if col.startswith("Player") or col == "Ball":
-            new_names[col] = col + "_x"
-            new_names[columns[i + 1]] = col + "_y"
+            name = col.replace(" ", "")  # one name of the second match has a space in it
+            new_names[col] = name + "_x"
+            new_names[columns[i + 1]] = name + "_y"
     df = df.rename(columns=new_names)
 
     # Convert normalized 0-1 coordinates to meters (pitch center = 0, 0).

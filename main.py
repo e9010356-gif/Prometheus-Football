@@ -1,6 +1,8 @@
 """Prometheus - entry point: one command runs the whole pipeline.
 
-    python main.py
+    python main.py           the first sample match
+    python main.py 2         the second one
+    python main.py J03WOH    a match of the German Bundesliga (get_data.py gets them)
 
 Load the match and its events, check both, measure both teams in every frame,
 tell who has the ball and when the game is stopped, compare each team with and
@@ -11,19 +13,19 @@ ball changes hands, count passes, shots and goals, and list what happens around
 the game (goals, substitutions, cards). The next steps (when exactly a change
 begins, report) will plug in here.
 """
+import sys
 import time
 
 import pandas as pd
 
 from prometheus.confidence import LEVELS
 from prometheus.deviation import MINUTES, common_state, deviation, farthest, whole_halves
-from prometheus.display import mmss, number
+from prometheus.display import called, mmss
 from prometheus.event_metrics import half_totals, pressing
 from prometheus.event_windows import around, average, change
 from prometheus.lasting import LASTS, WORDS, episodes, reasons_for
 from prometheus.match_context import context_events, score_state
-from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_match
-from prometheus.metrica_events import EVENTS_PATH, load_events
+from prometheus.matches import find, load
 from prometheus.normal_profile import (RANGE, START, compare, match_normals, places_apart, save_normals,
                                        usual_distance)
 from prometheus.phases import balls_won, phase_tables, play_state, turnovers
@@ -35,8 +37,6 @@ from prometheus.team_metrics import match_metrics
 from prometheus.time_windows import PHASE_COVERAGE, frames_in, window_means
 from prometheus.zones import THIRDS, zone_shares, zones
 
-MATCH = "Sample_Game_1"
-NORMALS_PATH = f"profiles/{MATCH}.json"
 SUMMARY = {  # column -> name in the printed table
     "line_height": "Back line from own goal line (m)",
     "line_opp_gap": "Back line to opponents' centre (m)",
@@ -67,15 +67,18 @@ EVENT_SUMMARY = {
 }
 
 
-def describe(match):
-    """Print how long each half is, how often the ball is visible, who the goalkeepers are, and what nobody measured."""
+def describe(match, clubs):
+    """Print who plays, how long each half is, how often the ball is visible, who the goalkeepers are, and what nobody
+    measured."""
+    if clubs:
+        print(f"  home: {clubs['home']}, away: {clubs['away']}")
     for period, rows in match.groupby("period"):
         ball = rows[rows["team"] == BALL]  # one ball row per frame
         print(f"  period {period}: {mmss(rows['timestamp'].max())}, {len(ball):,} frames, "
               f"ball visible in {ball['is_visible'].mean():.0%} of them")
     keepers = match[match["is_goalkeeper"]]
     names = {team: keepers.loc[keepers["team"] == team, "player_id"].unique() for team in TEAMS}
-    print("  goalkeepers: " + ", ".join(f"{team} {' and '.join(map(number, names[team]))}" for team in TEAMS))
+    print("  goalkeepers: " + ", ".join(f"{team} {' and '.join(map(called, names[team]))}" for team in TEAMS))
     players = match[match["team"] != BALL]
     print(f"  {(players['confidence'] < 1).mean():.1%} of the player positions were not measured but filled in; "
           f"the longer gaps, {(~players['is_visible']).mean():.1%}, are not used")
@@ -226,14 +229,13 @@ def event_totals(events):
     return summary
 
 
-def main():
+def main(name):
     start = time.perf_counter()
-    print("Loading the match...", flush=True)
-    match = load_match(HOME_PATH, AWAY_PATH)
+    print(f"Loading {name}...", flush=True)
+    _, match, events, clubs, exact = load(name)
     validate(match)
     print(f"Common data format OK: {len(match):,} rows")
-    describe(match)
-    events = load_events(EVENTS_PATH, match)
+    describe(match, clubs)
     validate_events(events)
     print(f"Common event format OK: {len(events):,} events")
 
@@ -285,8 +287,8 @@ def main():
           "are within it:")
     for team in phases:
         print(normal_table(normals, phases, team, 5).rename_axis(columns=team).to_string())
-    save_normals(NORMALS_PATH, MATCH, remembered)
-    print(f"Saved for later matches of these teams: {NORMALS_PATH}")
+    save_normals(f"profiles/{name}.json", name, remembered)
+    print(f"Saved for later matches of these teams: profiles/{name}.json")
 
     scores = {(team, phase): deviation(phases[team][phase], players, phase) for (team, phase), players in seen.items()}
     print(f"\nDoes a team still play as usual? Its last {MINUTES} minutes against its normal, once per minute. "
@@ -302,7 +304,7 @@ def main():
     print("\nWhat is different after half-time: the whole second half against the whole first one, 1 = the edge:")
     print(half_time_changes(phases, seen, remembered, score).to_string())
     print("Players who stand on another place then, without the ball: "
-          + "; ".join(f"{team} {', '.join(map(number, players)) or '-'}" for team, players in elsewhere.items()))
+          + "; ".join(f"{team} {', '.join(map(called, players)) or '-'}" for team, players in elsewhere.items()))
     for (team, phase, period), normal in normals.items():
         if normal.changed:
             print(f"Known after {START} minutes of period {period}, and no longer mixed with the half before: "
@@ -342,12 +344,15 @@ def main():
     print("\nPassing, shots and goals per half:")
     print(event_totals(events).to_string())
 
-    print("\nPressing, first half -> second half, measured in two ways (both: smaller = harder):")
+    print("\nPressing, first half -> second half, measured in two ways (both: smaller = harder):"
+          + ("" if exact else "\n(PPDA has to know who had the ball 0.4 s before a tackle. The times of these events are "
+                              "not that exact: no answer)"))
     for team in phases:
         ppda = pressing(turn(events, direction[team]), tables[team], owner, team)["ppda"]
         nearest = phases[team]["without"].groupby("period")["ball_distance"].mean()
-        print(f"  {team}: opponents' passes per defensive action (PPDA) {ppda.iloc[0]:.1f} -> {ppda.iloc[-1]:.1f}, "
-              f"nearest player to the ball {nearest.iloc[0]:.1f} -> {nearest.iloc[-1]:.1f} m")
+        print(f"  {team}: opponents' passes per defensive action (PPDA) "
+              + (f"{ppda.iloc[0]:.1f} -> {ppda.iloc[-1]:.1f}" if exact else "-")
+              + f", nearest player to the ball {nearest.iloc[0]:.1f} -> {nearest.iloc[-1]:.1f} m")
 
     print("\nWhat happens around the game, with the score after it:")
     for event in context_events(match, events, state).itertuples():
@@ -364,4 +369,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        wanted = find(sys.argv[1] if len(sys.argv) > 1 else "1")
+    except (ValueError, FileNotFoundError) as problem:
+        sys.exit(str(problem))
+    main(wanted)

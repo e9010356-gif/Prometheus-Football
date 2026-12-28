@@ -14,9 +14,14 @@ def mmss(seconds):
     return f"{int(seconds // 60):02d}:{int(seconds % 60):02d}"
 
 
+def called(player):
+    """What to call a player in a text: 'Player12' -> '12', '33 F. Kastenmeier' stays as it is."""
+    return str(player).removeprefix("Player")
+
+
 def number(player):
-    """The number on the shirt: 'Player12' -> '12'."""
-    return str(player).replace("Player", "").strip()
+    """The number on his shirt, for the pictures: 'Player12' -> '12', '33 F. Kastenmeier' -> '33'."""
+    return called(player).split()[0]
 
 
 def in_words(metric, value):

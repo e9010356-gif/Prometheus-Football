@@ -23,4 +23,4 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["first_days"]  # the first, wide-table version of the metrics: an independent check
+pythonpath = [".", "first_days"]  # main.py; and the first, wide-table version of the metrics: an independent check

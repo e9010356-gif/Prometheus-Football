@@ -2,12 +2,13 @@
 import pytest
 
 from prometheus.deviation import PARTS
-from prometheus.display import NAMES, mmss, number, reason
+from prometheus.display import NAMES, called, mmss, number, reason
 
 
 def test_a_time_and_a_shirt_number():
     assert [mmss(0), mmss(59.96), mmss(2850.72)] == ["00:00", "00:59", "47:30"]
-    assert [number("Player12"), number("Player 26")] == ["12", "26"]
+    assert [number("Player12"), number("33 F. Kastenmeier")] == ["12", "33"]
+    assert [called("Player12"), called("33 F. Kastenmeier")] == ["12", "33 F. Kastenmeier"]
 
 
 @pytest.mark.parametrize("what, now, normal, words", [

@@ -95,8 +95,8 @@ def load_events(path, match):
         "type": [our_type for our_type, _ in ours],
         "outcome": [outcome for _, outcome in ours],
         "team": raw["Team"].str.lower(),
-        "player_id": raw["From"],
-        "receiver_id": raw["To"],
+        "player_id": raw["From"].str.replace(" ", ""),  # "Player 26" in the second match, as in the positions
+        "receiver_id": raw["To"].str.replace(" ", ""),
         "frame": raw["Start Frame"],
         "timestamp": (raw["Start Frame"] - first_frame + 1) / FPS,  # the same clock as load_tracking()
         "start_x": meters_x(raw["Start X"]),
@@ -108,12 +108,17 @@ def load_events(path, match):
     }, columns=EVENT_COLUMNS)
 
 
+def sample_paths(name):
+    """The three files of a sample match: home, away, events. name: "Sample_Game_1" or "Sample_Game_2"."""
+    return [path.replace("Sample_Game_1", name) for path in (HOME_PATH, AWAY_PATH, EVENTS_PATH)]
+
+
 def second_sample():
     """The other match of the sample data and its events, or None when its three files are not in data/raw.
 
     What is found in one match has to hold in another one, so most scripts in checks/ look at both.
     """
-    paths = [path.replace("Game_1", "Game_2") for path in (HOME_PATH, AWAY_PATH, EVENTS_PATH)]
+    paths = sample_paths("Sample_Game_2")
     if not all(os.path.exists(path) for path in paths):
         return None
     match = load_match(*paths[:2])
