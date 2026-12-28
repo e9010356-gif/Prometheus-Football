@@ -79,6 +79,9 @@ The match was played again, seen by cameras that follow the ball and show only a
    ![Both teams in the same minutes: one as usual, one not](docs/images/day23_score.png)
    *The same five minutes, without the ball. The home team (red) plays as usual, the away team (blue) does not: all its metrics are normal, but its ten places have moved.*
 
+   ![The score of both teams with and without the ball through the whole match](docs/images/day25_score.png)
+   *The whole match, one column per minute: grey = as usual, coloured = not. The home team stays normal, the away team leaves its normal again and again. At 38:00 of the first half both teams leave it at once: there [the game has moved, not the team](docs/how-it-works.md#the-score-through-the-match).*
+
 6. *Next:* find the moment in which a team **leaves its normal for good**, and write a **report** with the evidence.
 
 It is made to run during a match: played as if it were live, a recording gives the same numbers, at most 8 s later. Every rule in detail: **[docs/how-it-works.md](docs/how-it-works.md)**
@@ -99,7 +102,7 @@ It is made to run during a match: played as if it were live, a recording gives t
 | V2 | phone camera, for lower leagues and academies | planned |
 | V3 | TV broadcast, wide shots only | planned |
 
-Done in V0: reading, sorting, measuring, comparing, the normal profile of each half with and without the ball, the deviation score, and how sure it is. Next: change detection (CUSUM, EWMA, `ruptures`) → evidence report.
+Done in V0: reading, sorting, measuring, comparing, the normal profile of each half with and without the ball, the deviation score through the match, what is behind it, and how sure it is. Next: change detection (CUSUM, EWMA, `ruptures`) → evidence report.
 
 ## Quick start
 

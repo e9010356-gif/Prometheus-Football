@@ -10,6 +10,7 @@ From the positions of all players and the ball, 25 times per second, to numbers 
 - [The last minutes, recorded or live](#the-last-minutes-recorded-or-live)
 - [What is normal, and how far is far](#what-is-normal-and-how-far-is-far)
 - [One score: how far from normal](#one-score-how-far-from-normal)
+- [The score through the match](#the-score-through-the-match): has the game moved, or has the team changed?
 - [How sure is it](#how-sure-is-it)
 
 What came out of all this so far is in [findings.md](findings.md).
@@ -159,6 +160,22 @@ What both halves have taught is saved in `profiles/` (the [format](code.md#the-c
 **After half-time** the whole second half is compared with the whole first one in the same way. It is done twice, the second time only with the minutes in which the team is ahead (or level, or behind, whatever both halves have most of), because a team that is ahead may play in another way. And when the second half has learned its own normal, after 15 minutes, it compares that with the first half: what is beyond the edge is no longer mixed. A normal halfway between the old and the new is one that the team never plays. In the two sample matches nothing is that far apart so early. The change at 40:03 of the first half (see [Who stands where](findings.md#who-stands-where)) would have been: its first seven minutes give 1.3 without the ball and 1.2 with it.
 
 **A score above 1 is not yet a change.** It says that these minutes were not normal. That also happens when nothing has changed, and often for some minutes in a row, because the windows overlap. Whether it lasts is the next question.
+
+## The score through the match
+
+![The score of both teams with and without the ball, minute by minute, under the goals, substitutions and cards](images/day25_score.png)
+*One column per moment: the five minutes before it against the normal. Grey = as usual, coloured = beyond the edge. The paler a column, the less sure it is; with low confidence only an outline is left. Hatched = no decision. Three or more coloured columns in a row also say what is behind them.*
+
+- **One coloured column means little.** When nothing changes, about 1 in 20 is coloured, too. And neighbours share four of their five minutes, so three in a row are not three proofs.
+- **The colour comes later than the change.** The away team changes at 40:03 of the first half, and its columns are coloured from 43:00 on, when most of the five minutes behind them are new.
+- **The colour does not say whose doing it is.** For that one has to look at the reason, and at the other team.
+
+**Has the game moved, or has the team changed?** What the score looks at is of two kinds. The back line, the centre of the team, the goalkeeper and the ball say *where* on the pitch the game is played. The size of the team, the gaps between its lines, the distance to the opponents and to the ball, and the ten places say *how* the team plays there.
+
+![What is behind the score: six kinds of distances through the match, for both teams with and without the ball](images/day25_reasons.png)
+*What is behind the score, always for the two teams that see the same minutes of play. Orange = more than normal, purple = less, dot = beyond the edge; hatched = no decision, or too few players in view for the ten places. At 38:00 and 39:00 of the first half both teams have dots in the top row, in opposite colours: the game is played at the away end. From 43:00 to half-time only the away team has dots, nearly all of them for its ten places, without the ball and with it: this team plays in another way.*
+
+When the game moves, both teams should leave their normal together, and when a team changes, it should be alone. The score of a team knows nothing about the other team, so this can be tested. In both sample matches together, the other team is beyond the edge as well at 10 of the 12 moments in which the reason is where the game is played, but only at 2 of the 39 in which it is how the team plays. These 12 moments are just two times, one in each match, so more matches have to show how well it holds. And a game that has moved can still be the choice of a team: one that drops back on purpose moves it, too.
 
 ## How sure is it
 
