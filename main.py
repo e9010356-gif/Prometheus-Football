@@ -5,10 +5,11 @@
 Load the match and its events, check both, measure both teams in every frame,
 tell who has the ball and when the game is stopped, compare each team with and
 without the ball in open play, find its average places and who stands there,
-learn what is normal for it, how far from that it is through the match and how
-sure that is, follow its shape in the seconds after the ball changes hands, count passes,
-shots and goals, and list what happens around the game (goals, substitutions,
-cards). The next steps (change detection, report) will plug in here.
+learn what is normal for it, how far from that it is through the match, how
+sure that is and whether it lasts, follow its shape in the seconds after the
+ball changes hands, count passes, shots and goals, and list what happens around
+the game (goals, substitutions, cards). The next steps (when exactly a change
+begins, report) will plug in here.
 """
 import time
 
@@ -19,6 +20,7 @@ from prometheus.deviation import MINUTES, common_state, deviation, farthest, who
 from prometheus.display import mmss, number
 from prometheus.event_metrics import half_totals, pressing
 from prometheus.event_windows import around, average, change
+from prometheus.lasting import LASTS, WORDS, episodes, reasons_for
 from prometheus.match_context import context_events, score_state
 from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_match
 from prometheus.metrica_events import EVENTS_PATH, load_events
@@ -145,6 +147,23 @@ def print_confidence(scores):
     print("How sure is that? Confidence " + ", ".join(f"{name} {count}" for name, count in sure.items())
           + f"; no decision {every['no_decision'].notna().sum()} ("
           + ", ".join(f"{why} {count}" for why, count in every["no_decision"].value_counts().items()) + ")")
+
+
+def print_episodes(scores):
+    """Print what lasts, what was nearly there when a half ended, and how often it was only temporary."""
+    found = episodes(scores)
+    important = (found["verdict"] == "lasting") | ((found["verdict"] == "open") & (found["points"] >= LASTS / 2))
+    for _, one in found[important].iterrows():
+        word = "" if one["verdict"] == "lasting" else ", but the half is over"
+        print(f"  {one['team']}, period {one['period']}, {mmss(one['begin'])} to {mmss(one['end'])}: "
+              f"{one['points']} points{word}. {WORDS[one['kind']].capitalize()}")
+        for phase, reason in reasons_for(one, scores).items():
+            print(f"    {phase} the ball: {reason}")
+    if not important.any():
+        print("  nothing")
+    short = found[~important]
+    print("Not lasting: " + ", ".join(f"{team} {(short['team'] == team).sum()} times" for team in TEAMS)
+          + (f", with {short['points'].max()} points at most" if len(short) else ""))
 
 
 def half_time_changes(phases, seen, remembered, score):
@@ -275,6 +294,10 @@ def main():
           f"first, until {START + MINUTES}:00.")
     print(farthest_moments(scores).to_string())
     print_confidence(scores)
+
+    print("\nDoes it last? Every moment beyond the edge is a point, with the ball and without it, and a usual minute "
+          f"sets the\ncount back to 0. A change is lasting with {LASTS} points:")
+    print_episodes(scores)
 
     print("\nWhat is different after half-time: the whole second half against the whole first one, 1 = the edge:")
     print(half_time_changes(phases, seen, remembered, score).to_string())
