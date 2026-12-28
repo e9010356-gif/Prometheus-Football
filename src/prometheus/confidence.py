@@ -83,14 +83,16 @@ def on_a_line(places, steps):
     return line
 
 
-def filled_in(match, rounding):
+def filled_in(match, rounding, straight=STRAIGHT):
     """How long is the gap in which a position was only filled in? In seconds, one value per row; 0 = measured.
 
     match:    the common data format, at a steady frame rate
     rounding: the last digit of the data in meters, for x and for y
+    straight: how many seconds on a line prove that it was drawn. The coarser the rounding, the longer: a real player
+              does not leave a line by a centimeter as soon as by a millimeter
 
     A real player is never on a perfectly straight line, and every measurement shakes by some millimeters. So whoever
-    stays on a line to the last digit for STRAIGHT seconds was drawn there. His speed may change a little: some gaps
+    stays on a line to the last digit for so long was drawn there. His speed may change a little: some gaps
     were filled in on the video picture, and there the far side of the pitch is smaller than the near side. Where two
     lines meet, somebody has looked: these are two gaps, not one.
 
@@ -102,13 +104,13 @@ def filled_in(match, rounding):
     for period, half in match[match["team"] != BALL].groupby("period"):
         if len(clock.get_group(period)) < 2:
             continue  # one frame is no path
-        steps = frames_in(clock.get_group(period), STRAIGHT / 60)
+        steps = frames_in(clock.get_group(period), straight / 60)
         frames, row = np.unique(half["frame"], return_inverse=True)
         column, names = pd.factorize(half["player_id"])
         places = np.full((len(frames), len(names), 2), np.nan)
         places[row, column] = half[["x", "y"]].to_numpy() / rounding
 
-        seconds[half.index] = on_a_line(places, steps)[row, column] * STRAIGHT / steps
+        seconds[half.index] = on_a_line(places, steps)[row, column] * straight / steps
     return seconds
 
 
@@ -117,13 +119,13 @@ def guess_confidence(gap):
     return np.interp(gap, GAP, CHANCE)
 
 
-def mark_guesses(match, rounding):
-    """The same match, but every filled-in position says so. rounding: as in filled_in().
+def mark_guesses(match, rounding, straight=STRAIGHT):
+    """The same match, but every filled-in position says so. rounding, straight: as in filled_in().
 
     `confidence` becomes the chance that the position is right. A guess that is more likely wrong than right (a gap
     of more than about 4.6 s) is no longer `is_visible`: it stays in the table, but nothing is measured with it.
     """
-    gap = filled_in(match, rounding)
+    gap = filled_in(match, rounding, straight)
     confidence = match["confidence"].where(gap == 0, guess_confidence(gap))
     return match.assign(confidence=confidence, is_visible=match["is_visible"] & ((gap == 0) | (confidence >= 0.5)))
 

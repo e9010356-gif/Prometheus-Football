@@ -102,13 +102,19 @@ def test_events_turn_with_the_positions(two_events, tiny_match):
     ("type", "dribble", "unknown event"),
     ("outcome", "saved", "unknown event"),     # a shot can be saved, a pass cannot
     ("end_frame", 24, "ends before it starts"),
-    ("end_x", np.nan, "no start or end"),
+    ("start_y", np.nan, "no start position"),
+    ("end_x", np.nan, "half a position"),
     ("period", 3, "time order"),               # the first event after the second one
 ])
 def test_broken_events_are_refused(two_events, column, value, message):
     two_events.loc[0, column] = value
     with pytest.raises(ValueError, match=message):
         validate_events(two_events)
+
+
+def test_the_end_of_a_pass_may_be_unknown(two_events):
+    two_events[["end_x", "end_y"]] = np.nan  # DFL does not tell it
+    assert validate_events(two_events)
 
 
 def test_events_with_a_missing_column_are_refused(two_events):

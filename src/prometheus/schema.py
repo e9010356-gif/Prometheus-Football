@@ -100,7 +100,8 @@ def turn(table, direction):
 
 # One row per event, from its start to its end: a pass starts at the passer and
 # ends where the ball arrives. When nothing travels (a duel, a card) the end is
-# the same moment, and positions the provider does not give stay empty.
+# the same moment, and positions the provider does not give stay empty: DFL, for
+# example, does not tell where a pass ends.
 EVENT_COLUMNS = ["period", "type", "outcome", "team", "player_id", "receiver_id",
                  "frame", "timestamp", "start_x", "start_y",
                  "end_frame", "end_timestamp", "end_x", "end_y"]
@@ -118,7 +119,7 @@ EVENT_TYPES = {  # type -> the possible outcomes
     "duel": ("won", "lost", "even"),
     # the referee
     "fouled": ("free_kick",),
-    "restart": ("kick_off", "throw_in", "free_kick", "corner", "penalty"),
+    "restart": ("kick_off", "throw_in", "free_kick", "corner", "penalty", "goal_kick"),
     "card": ("yellow", "red"),
 }
 
@@ -140,7 +141,9 @@ def validate_events(events):
         raise ValueError("an event ends before it starts")
 
     travels = events["type"].isin(["pass", "shot"])
-    if events.loc[travels, ["start_x", "start_y", "end_x", "end_y"]].isna().any(axis=None):
-        raise ValueError("a pass or a shot has no start or end position")
+    if events.loc[travels, ["start_x", "start_y"]].isna().any(axis=None):
+        raise ValueError("a pass or a shot has no start position")
+    if (events["end_x"].isna() != events["end_y"].isna()).any():
+        raise ValueError("an event ends at half a position")
 
     return True
