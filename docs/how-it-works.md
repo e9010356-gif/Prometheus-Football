@@ -11,6 +11,7 @@ From the positions of all players and the ball, 25 times per second, to numbers 
 - [What is normal, and how far is far](#what-is-normal-and-how-far-is-far)
 - [One score: how far from normal](#one-score-how-far-from-normal)
 - [The score through the match](#the-score-through-the-match): has the game moved, or has the team changed?
+- [Does it last](#does-it-last)
 - [How sure is it](#how-sure-is-it)
 
 What came out of all this so far is in [findings.md](findings.md).
@@ -159,7 +160,7 @@ What both halves have taught is saved in `profiles/` (the [format](code.md#the-c
 
 **After half-time** the whole second half is compared with the whole first one in the same way. It is done twice, the second time only with the minutes in which the team is ahead (or level, or behind, whatever both halves have most of), because a team that is ahead may play in another way. And when the second half has learned its own normal, after 15 minutes, it compares that with the first half: what is beyond the edge is no longer mixed. A normal halfway between the old and the new is one that the team never plays. In the two sample matches nothing is that far apart so early. The change at 40:03 of the first half (see [Who stands where](findings.md#who-stands-where)) would have been: its first seven minutes give 1.3 without the ball and 1.2 with it.
 
-**A score above 1 is not yet a change.** It says that these minutes were not normal. That also happens when nothing has changed, and often for some minutes in a row, because the windows overlap. Whether it lasts is the next question.
+**A score above 1 is not yet a change.** It says that these minutes were not normal. That also happens when nothing has changed, and often for some minutes in a row, because the windows overlap. Whether it lasts is [another question](#does-it-last).
 
 ## The score through the match
 
@@ -176,6 +177,35 @@ What both halves have taught is saved in `profiles/` (the [format](code.md#the-c
 *What is behind the score, always for the two teams that see the same minutes of play. Orange = more than normal, purple = less, dot = beyond the edge; hatched = no decision, or too few players in view for the ten places. At 38:00 and 39:00 of the first half both teams have dots in the top row, in opposite colours: the game is played at the away end. From 43:00 to half-time only the away team has dots, nearly all of them for its ten places, without the ball and with it: this team plays in another way.*
 
 When the game moves, both teams should leave their normal together, and when a team changes, it should be alone. The score of a team knows nothing about the other team, so this can be tested. In both sample matches together, the other team is beyond the edge as well at 10 of the 12 moments in which the reason is where the game is played, but only at 2 of the 39 in which it is how the team plays. These 12 moments are just two times, one in each match, so more matches have to show how well it holds. And a game that has moved can still be the choice of a team: one that drops back on purpose moves it, too.
+
+## Does it last
+
+![The count of both teams through the whole match, under the goals, substitutions and cards](images/day26_lasting.png)
+*Every brick is one answer "not as usual": the dark ones are new in this minute, the pale ones are from the minutes before. A usual minute takes them all away. From 8 bricks on the change is lasting. Grey = the game has moved, not the team.*
+
+A team that is not as usual for one moment proves nothing, and three moments in a row hardly more, because they share most of their minutes. So the answers are counted, for each team:
+
+- **Every "not as usual" is a point.** Once per minute there are two answers, one with the ball and one without it, so a minute can give two points. A team that is not itself in both phases at the same time is far less likely to be there by luck.
+- **Only new play counts.** While the game is stopped the answer stays the same, and that proves nothing.
+- **A usual minute sets the count back to 0.** What was before it was *temporary*. When there is no answer at all, the count waits.
+- **With 8 points the change is *lasting*.** When the half ends before that, the question stays open.
+
+The two kinds of reasons (see [above](#the-score-through-the-match)) have a count each: "the team plays in another way", and "the game is played in another place". A live match gives the same counts.
+
+**Why 8 points?** In 2,000 shuffled matches, in which nothing can have changed, one team or the other seems to have made a lasting change in 1 match of 41. With 7 points it is 1 of 20. There is also a stricter test, because a real match has waves: for some minutes one team pushes the other one back, and in a pack of single spells they are gone. So whole blocks of two minutes were shuffled, for both teams together. There it is 1 match of 17, and mostly the away team of the first match: the minutes after its real change are in the pack, too, and sometimes two of these blocks come to lie next to each other. For the other three teams it is 4 times in 400 matches.
+
+**How much does it find, and how soon?** One team was made to play in another way from some minute of a shuffled match on. When the whole team plays 5 m deeper, that is called lasting within 10 minutes in 81% of the matches, and within 17 minutes in 95%. When only the back four drops, by 4 m, it is 61% and 84%.
+
+![How many known changes are called lasting within so many minutes](images/day26_known_changes.png)
+*Each line is one change that begins at a known minute: in how many of 80 matches it is called lasting by then. Dashed: the same change as the uppermost line, but after five minutes the team plays as before.*
+
+**What it cannot do yet:**
+
+- *Lasting* means that it is no coincidence. It does not promise that it goes on. A team that drops by 5 m and comes back after only five minutes still gets its 8 points in 40% of the matches. Then a usual minute ends it, and the end is written down.
+- Small changes are often missed: 3 m deeper is found in 46% of the matches within 17 minutes. And one player alone is hardly ever enough: a forward who drops 12 m into midfield is found in 18%.
+- It does not say when exactly the change began. The first point usually comes 3 to 5 minutes after a large change, and later after a small one.
+
+The next steps are about the last two.
 
 ## How sure is it
 

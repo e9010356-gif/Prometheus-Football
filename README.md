@@ -82,7 +82,12 @@ The match was played again, seen by cameras that follow the ball and show only a
    ![The score of both teams with and without the ball through the whole match](docs/images/day25_score.png)
    *The whole match, one column per minute: grey = as usual, coloured = not. The home team stays normal, the away team leaves its normal again and again. At 38:00 of the first half both teams leave it at once: there [the game has moved, not the team](docs/how-it-works.md#the-score-through-the-match).*
 
-6. *Next:* find the moment in which a team **leaves its normal for good**, and write a **report** with the evidence.
+6. **Decide whether it lasts.** Once per minute there are two answers, with the ball and without it. Every "not as usual" is a point, and a usual minute sets the count back to 0. 8 points are hardly a coincidence any more: in shuffled matches that happens in 1 of 41.
+
+   ![The count of both teams through the whole match](docs/images/day26_lasting.png)
+   *One brick = one answer "not as usual". Only one tower gets high enough: the away team after its change of tactics at 40:03, the one in the first picture above. Everything else is over after a few minutes. Grey = the game has moved, not the team.*
+
+7. *Next:* find out **when exactly** a change begins, also a slow or a small one, and write a **report** with the evidence.
 
 It is made to run during a match: played as if it were live, a recording gives the same numbers, at most 8 s later. Every rule in detail: **[docs/how-it-works.md](docs/how-it-works.md)**
 
@@ -102,7 +107,7 @@ It is made to run during a match: played as if it were live, a recording gives t
 | V2 | phone camera, for lower leagues and academies | planned |
 | V3 | TV broadcast, wide shots only | planned |
 
-Done in V0: reading, sorting, measuring, comparing, the normal profile of each half with and without the ball, the deviation score through the match, what is behind it, and how sure it is. Next: change detection (CUSUM, EWMA, `ruptures`) → evidence report.
+Done in V0: reading, sorting, measuring, comparing, the normal profile of each half with and without the ball, the deviation score through the match, what is behind it, how sure it is, and whether it lasts. Next: the exact beginning of a change, and slow changes (CUSUM, EWMA, `ruptures`) → evidence report.
 
 ## Quick start
 
@@ -120,7 +125,7 @@ curl -L --create-dirs -o data/raw/Sample_Game_1_RawTrackingData_Home_Team.csv ht
 curl -L --create-dirs -o data/raw/Sample_Game_1_RawTrackingData_Away_Team.csv https://raw.githubusercontent.com/metrica-sports/sample-data/master/data/Sample_Game_1/Sample_Game_1_RawTrackingData_Away_Team.csv
 curl -L --create-dirs -o data/raw/Sample_Game_1_RawEventsData.csv https://raw.githubusercontent.com/metrica-sports/sample-data/master/data/Sample_Game_1/Sample_Game_1_RawEventsData.csv
 
-python main.py                  # the whole pipeline: load, check, measure, compare, learn, score, count
+python main.py                  # the whole pipeline: load, check, measure, compare, learn, score, decide
 python -m pytest                # automatic tests
 python checks/plot_places.py    # figures, for example the first one above
 ```
