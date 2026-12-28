@@ -4,7 +4,8 @@ import pandas as pd
 import pytest
 
 from hand_made import SPOTS, a_normal, a_team, swapped
-from prometheus.deviation import PARTS, common_state, deviation, farthest, whole_halves
+from prometheus.deviation import (HOW, KINDS, PARTS, WHERE, by_kind, common_state, deviation, farthest, runs_outside,
+                                  typical, whole_halves)
 from prometheus.normal_profile import LIMIT, METRICS, MINUTE_NOISE, PLACE_LIMIT, compare, learn, usual_stray
 from prometheus.places import ENOUGH
 from prometheus.shuffle import shuffled
@@ -93,6 +94,50 @@ def test_how_much_play_is_enough(minutes, play, answer):
     scores = deviation(*team, "with", minutes=minutes, before=a_normal(600, 40))
     now = at(scores, 1, 15 + minutes)
     assert now["seconds"] == play and pd.notna(now["score"]) == answer
+
+
+# ---------------------------------------------------------------- when it stays beyond the edge, and what it is about
+
+def scored(*halves):
+    """What runs_outside() needs. One list of scores per half, one score per minute, None = no decision."""
+    return pd.concat([pd.DataFrame({"period": period, "score": np.array(half, dtype=float)})
+                      for period, half in enumerate(halves, start=1)], ignore_index=True)
+
+
+@pytest.mark.parametrize("at_least, runs", [(1, [[1, 2], [4], [6], [7, 8, 9]]), (2, [[1, 2], [7, 8, 9]]),
+                                            (3, [[7, 8, 9]]), (4, [])])
+def test_runs_beyond_the_edge(at_least, runs):
+    # A run ends with a normal moment (1 is still normal), with a moment without a decision, and with the half.
+    moments = scored([0.5, 1.1, 1.2, None, 1.3, 1.0, 1.4], [1.2, 1.3, 1.1])
+    assert [run.index.tolist() for run in runs_outside(moments, at_least)] == runs
+
+
+def test_no_runs():
+    assert runs_outside(scored([0.5, 1.0, None])) == [] and runs_outside(scored([])) == []
+
+
+def test_the_typical_moment_of_a_run():
+    run = pd.DataFrame({"what": ["depth", "places", "places", "places"], "now": [39.0, 9.0, 5.0, 6.0]})
+    assert typical(run)["now"] == 6                                  # the most common reason, and of that the middle
+    assert typical(run.iloc[:1])["what"] == "depth"
+
+
+def test_every_part_is_of_one_kind():
+    assert sorted(part for parts in KINDS.values() for part in parts) == sorted(PARTS)
+    assert list(KINDS) == [*WHERE, *HOW]
+
+
+def test_the_largest_distance_of_each_kind_with_its_sign():
+    moments = pd.DataFrame(0.0, index=[7, 8, 9], columns=PARTS)
+    moments.loc[7, ["line_height", "gk_depth"]] = 0.5, -0.9          # less by more than the other one is more
+    moments.loc[8, ["line_height", "gk_depth"]] = 0.9, -0.5
+    moments.loc[8, "places"] = np.nan                                # only nine players to be seen
+    moments.loc[9] = np.nan                                          # no decision
+    kinds = by_kind(moments)
+    assert kinds["Up the pitch"].tolist()[:2] == [-0.9, 0.9] and kinds.index.tolist() == [7, 8, 9]
+    assert np.isnan(kinds.loc[8, "The ten places"])
+    assert kinds.loc[8].drop(["The ten places", "Up the pitch"]).eq(0).all()
+    assert kinds.loc[9].isna().all()
 
 
 # ---------------------------------------------------------------- how sure, or no decision

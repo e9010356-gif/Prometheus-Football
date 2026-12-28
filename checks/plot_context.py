@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 from prometheus.display import mmss, number
-from prometheus.drawing import AWAY_COLOR, COLORS, HOME_COLOR, draw_change, save, show
+from prometheus.drawing import COLORS, draw_change, draw_lanes, save, show
 from prometheus.event_metrics import score_timeline
 from prometheus.match_context import context_events, score_state
 from prometheus.metrica_adapter import AWAY_PATH, FPS, HOME_PATH, load_match
@@ -32,7 +32,6 @@ from prometheus.schema import BALL, OPPONENT, TEAMS, attack_direction, normalize
 from prometheus.team_metrics import match_metrics
 from prometheus.time_windows import PHASE_COVERAGE, window_means
 
-LANES = {"home": 1, "away": 0}  # figure 1: the height of each team in the upper row
 MINUTE = 60 * FPS               # frames
 AROUND = 10                     # minutes before and after a substitution
 
@@ -138,43 +137,6 @@ def step_or_drift(distance, minutes, goal):
 
 # ---------------------------------------------------------------- figure 1
 
-def draw_lanes(ax, table, context, score, state, period):
-    """Who is ahead (the colour behind), and what happens to each team."""
-    half = table["period"] == period
-    minutes = table.loc[half, "timestamp"] / 60
-    for word, color, label in (("ahead", HOME_COLOR, "home is ahead"), ("level", "gray", "level"),
-                               ("behind", AWAY_COLOR, "away is ahead")):
-        here = score.loc[half, "home_state"] == word
-        if here.any():
-            ax.fill_between(minutes, -0.6, 1.6, where=here, color=color, alpha=0.15, linewidth=0, step="mid",
-                            label=label)
-    ax.axhline(0.5, color="white", linewidth=2)
-
-    styles = {"goal": ("o", 13, None, "goal"), "substitution": ("^", 12, None, "substitution"),
-              "yellow_card": ("s", 11, "gold", "yellow card"), "red_card": ("s", 11, "darkred", "red card")}
-    for event in context[context["period"] == period].itertuples():
-        minute = event.timestamp / 60
-        if event.kind in styles:
-            marker, size, color, _ = styles[event.kind]
-            ax.plot(minute, LANES[event.team], marker, color=color or COLORS[event.team], markeredgecolor="black",
-                    markersize=size, zorder=4)
-        if event.kind == "goal":
-            ax.annotate(f"{event.home}-{event.away}", (minute, 1), xycoords=("data", "axes fraction"), ha="center",
-                        xytext=(0, 3 + 13 * ((event.home + event.away) % 2)), textcoords="offset points", fontsize=12)
-        if event.kind == "long_stoppage":
-            on = state.loc[:event.frame - 1] != "stopped"
-            begin = table.loc[on.index[on][-1], "timestamp"] / 60
-            ax.axvspan(begin, minute, color="dimgray", alpha=0.45, linewidth=0, zorder=3)
-    for kind, (marker, size, color, label) in styles.items():  # the legend: only what happens in this match
-        if (context["kind"] == kind).any():
-            ax.plot([], [], marker, color=color or "lightgray", markeredgecolor="black", markersize=size - 2,
-                    label=label)
-    ax.fill_between([], [], [], color="dimgray", alpha=0.45, linewidth=0, label="game stopped for more than 2 minutes")
-    ax.set_yticks(list(LANES.values()), list(LANES), fontsize=12)
-    ax.set_ylim(-0.6, 1.6)
-    ax.set_title(f"Period {period}", loc="right", fontsize=13)
-
-
 def draw_pressure(ax, table, without, team, period, goal):
     """Distance from the ball to the nearest player: the last 5 minutes, and the average until and after the goal."""
     half = table["period"] == period
@@ -199,7 +161,7 @@ def draw_match(tables, phases, context, score, state):
     goal = context[context["kind"] == "goal"].iloc[-1]
     table = tables["home"]
     for col, period in enumerate((1, 2)):
-        draw_lanes(axes[0, col], table, context, score, state, period)
+        draw_lanes(axes[0, col], table, context, state, period, score)
         for ax, team in zip(axes[1:, col], ("away", "home")):
             draw_pressure(ax, table, phases[team]["without"], team, period, goal["frame"])
         for event in context[context["period"] == period].itertuples():

@@ -1,15 +1,19 @@
-"""Everything the figures share: colours, the pitch, maps of the places, whole-match panels, saving.
+"""Everything the figures share: colours, the pitch, maps of the places, whole-match panels, the score, saving.
 
 The scripts in checks/ draw with it. The engine and main.py never need it: they only measure.
 """
 import math
 import os
+import textwrap
 
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.patches import Arc, Circle, Rectangle
+import pandas as pd
+from matplotlib.colors import LinearSegmentedColormap, to_rgb
+from matplotlib.patches import Arc, Circle, Patch, Rectangle
 
-from prometheus.display import number
+from prometheus.deviation import EVERY, WHERE, by_kind, runs_outside, typical
+from prometheus.display import number, reason
 from prometheus.pitch import (CIRCLE_RADIUS, GOAL_AREA_DEPTH, GOAL_AREA_HALF_WIDTH, GOAL_HALF_WIDTH, GOAL_NET_DEPTH,
                               HALF_LENGTH, HALF_WIDTH, PENALTY_AREA_DEPTH, PENALTY_AREA_HALF_WIDTH,
                               PENALTY_SPOT_DISTANCE, PITCH_LENGTH, PITCH_WIDTH)
@@ -19,6 +23,14 @@ from prometheus.time_windows import frames_in
 HOME_COLOR = "red"
 AWAY_COLOR = "deepskyblue"
 COLORS = {"home": HOME_COLOR, "away": AWAY_COLOR}
+LANES = {"home": 1, "away": 0}  # draw_lanes(): the height of each team
+AS_USUAL = "#808080"            # draw_score(): the colour of a moment that is as usual
+WHITE = {"high": 0, "medium": 0.55, "low": 1}  # how much white is mixed into a colour: the less sure, the paler
+MORE_OR_LESS = LinearSegmentedColormap.from_list(  # draw_reasons(), from -1.5 to 1.5: purple = less than normal,
+    "more or less", [(0, "#3f1470"), (0.17, "#7d50ab"), (0.3, "#dcd3e6"), (0.5, "#f2f2f2"),  # orange = more. Pale
+                     (0.7, "#f9dfc9"), (0.83, "#ee8f3c"), (1, "#a84300")])  # up to 0.6, strong from the edge (1) on
+NO_DECISION = dict(facecolor="white", edgecolor="#d0d0d0", hatch="///", linewidth=0)  # hatched
+LONG = 3                        # moments in a row beyond the edge: such a run gets its reason written next to it
 FIG_DIR = "figures"
 
 
@@ -196,3 +208,143 @@ def draw_whole_match(tables, panels, title, zero=()):
     fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="outside lower center", ncols=4)
     fig.suptitle(title, fontsize=13)
     return fig, axes
+
+
+def draw_lanes(ax, table, context, state, period, score=None):
+    """What happens to each team in one half: goals, substitutions, cards, and long stoppages.
+
+    table:   one row per frame, for its clock
+    context: from context_events(), state: from play_state()
+    score:   from score_state(). With it, the colour behind shows who is ahead
+    """
+    half = table["period"] == period
+    minutes = table.loc[half, "timestamp"] / 60
+    if score is not None:
+        for word, color, label in (("ahead", HOME_COLOR, "home is ahead"), ("level", "gray", "level"),
+                                   ("behind", AWAY_COLOR, "away is ahead")):
+            here = score.loc[half, "home_state"] == word
+            if here.any():
+                ax.fill_between(minutes, -0.6, 1.6, where=here, color=color, alpha=0.15, linewidth=0, step="mid",
+                                label=label)
+    ax.axhline(0.5, color="white" if score is not None else "#e0e0e0", linewidth=2, zorder=1)
+
+    styles = {"goal": ("o", 13, None, "goal"), "substitution": ("^", 12, None, "substitution"),
+              "yellow_card": ("s", 11, "gold", "yellow card"), "red_card": ("s", 11, "darkred", "red card")}
+    for event in context[context["period"] == period].itertuples():
+        minute = event.timestamp / 60
+        if event.kind in styles:
+            marker, size, color, _ = styles[event.kind]
+            ax.plot(minute, LANES[event.team], marker, color=color or COLORS[event.team], markeredgecolor="black",
+                    markersize=size, zorder=4)
+        if event.kind == "goal":
+            ax.annotate(f"{event.home}-{event.away}", (minute, 1), xycoords=("data", "axes fraction"), ha="center",
+                        xytext=(0, 3 + 13 * ((event.home + event.away) % 2)), textcoords="offset points", fontsize=12)
+        if event.kind == "long_stoppage":
+            on = state.loc[:event.frame - 1] != "stopped"
+            begin = table.loc[on.index[on][-1], "timestamp"] / 60
+            ax.axvspan(begin, minute, color="dimgray", alpha=0.45, linewidth=0, zorder=3)
+    for kind, (marker, size, color, label) in styles.items():  # the legend: only what happens in this match
+        if (context["kind"] == kind).any():
+            ax.plot([], [], marker, color=color or "lightgray", markeredgecolor="black", markersize=size - 2,
+                    label=label)
+    ax.fill_between([], [], [], color="dimgray", alpha=0.45, linewidth=0, label="game stopped for more than 2 minutes")
+    ax.set_yticks(list(LANES.values()), list(LANES), fontsize=12)
+    ax.set_ylim(-0.6, 1.6)
+    ax.set_title(f"Period {period}", loc="right", fontsize=13)
+
+
+def draw_no_decision(ax, moments, every=EVERY):
+    """Hatch the time of a half for which there is no decision, and write the reason there when there is room.
+
+    moments: the rows of deviation() for one half. What a live match has not played yet stays white.
+    """
+    if moments.empty:
+        return
+    minute, reasons = moments["timestamp"] / 60, moments["no_decision"]
+    first = minute.iloc[0] - every / 2
+    spans = [] if pd.notna(reasons.iloc[0]) else [(0, first, None)]  # nothing can be judged before the first moment
+    for _, span in reasons.groupby(reasons.isna().cumsum()[reasons.notna()]):
+        begin, end = minute[span.index[0]] - every / 2, minute[span.index[-1]] + every / 2
+        spans.append((0 if begin == first else begin, end, span.mode()[0]))
+    for begin, end, why in spans:
+        ax.axvspan(begin, end, zorder=4, **NO_DECISION)
+        if why and end - begin >= 3:
+            ax.text((begin + end) / 2, 0.5, why, transform=ax.get_xaxis_transform(), ha="center", va="center",
+                    rotation=0 if end - begin >= 12 else 90, fontsize=11, color="#666666", zorder=6,
+                    bbox=dict(facecolor="white", linewidth=0, pad=2))
+
+
+def in_short_lines(why):
+    """A reason() in two to four short lines, so that several of them fit next to each other."""
+    name, change = why.split(": ")
+    lines = [name] if len(name) <= 20 else textwrap.wrap(name, len(name) // 2 + 2)
+    return "\n".join(lines + (change.split(", ") if len(change) > 26 else [change]))
+
+
+def draw_score(ax, moments, team, until=50, every=EVERY):
+    """The deviation score of a team through one half: one column per moment, as high as the score (Day 25).
+
+    moments: the rows of deviation() for one half, with or without the ball
+    until:   the last minute on the axis
+
+    Grey = as usual, the colour of the team = beyond the edge. The less sure the answer, the paler; with low
+    confidence only an outline is left. Hatched = no decision. A run of LONG moments beyond the edge or more also
+    says why. In a live match there is simply one more column every minute.
+    """
+    ax.axhspan(0, 1, color="#f2f2f2", linewidth=0, zorder=0)
+    ax.axhline(1, color="#666666", linewidth=1.5, linestyle=(0, (6, 4)), zorder=3)
+    draw_no_decision(ax, moments, every)
+    minute, score = moments["timestamp"] / 60, moments["score"]
+    for level, white in WHITE.items():
+        for outside, color in ((False, AS_USUAL), (True, COLORS[team])):
+            here = (moments["confidence"] == level) & ((score > 1) == outside)
+            face = [white + (1 - white) * part for part in to_rgb(color)]
+            ax.bar(minute[here], score[here], width=0.8 * every, facecolor=face, edgecolor=color,
+                   linewidth=1.2 if level == "low" else 0, zorder=2)
+
+    for run in runs_outside(moments, LONG):
+        middle = minute[run.index].mean()
+        side, at = ("center", middle) if middle + 7 < until else ("right", until - 0.3)
+        above = score[(minute - middle).abs() <= 7].max()  # the text is about 14 minutes wide
+        ax.annotate(in_short_lines(reason(typical(run))), (at, above), xytext=(0, 5), textcoords="offset points",
+                    ha=side, va="bottom", fontsize=11, zorder=7,
+                    bbox=dict(facecolor="white", alpha=0.8, linewidth=0, pad=1))
+    ax.set_xlim(0, until)
+    ax.set_yticks([0, 1])
+    ax.spines[["top", "right"]].set_visible(False)
+
+
+def score_legend():
+    """What the colours of draw_score() mean, for fig.legend(handles=...)."""
+    return [Patch(facecolor=AS_USUAL, label="as usual"),
+            *(Patch(facecolor=color, label=f"{team}: not as usual") for team, color in COLORS.items()),
+            Patch(facecolor="#c6c6c6", label="paler: medium confidence"),
+            Patch(facecolor="white", edgecolor=AS_USUAL, linewidth=1.2, label="only an outline: low confidence"),
+            Patch(label="no decision", **NO_DECISION)]
+
+
+def draw_reasons(ax, moments, until=50, every=EVERY):
+    """What is behind the score of a team through one half: the largest distance of every kind (deviation.KINDS).
+
+    moments, until: as in draw_score()
+
+    Orange = more than normal, purple = less, the darker the farther; a dot = beyond the edge. Above the wide gap:
+    where the game is played. Below it: how the team plays. Returns the image, for a colour bar.
+    """
+    kinds = by_kind(moments)
+    minute = moments["timestamp"] / 60
+    first, last = (minute.iloc[0] - every / 2, minute.iloc[-1] + every / 2) if len(minute) else (0, every)
+    ax.axvspan(first, last, zorder=0, **NO_DECISION)  # what is not known shows through
+    image = ax.imshow(kinds.T.to_numpy(), cmap=MORE_OR_LESS, vmin=-1.5, vmax=1.5, aspect="auto", zorder=1,
+                      interpolation="none", extent=(first, last, len(kinds.columns) - 0.5, -0.5))
+    moment, kind = np.nonzero(kinds.abs().to_numpy() > 1)
+    ax.scatter(minute.iloc[moment], kind, s=26, color="black", zorder=3)
+    for row in range(1, len(kinds.columns)):
+        ax.axhline(row - 0.5, color="white", linewidth=9 if row == len(WHERE) else 2, zorder=2)
+    draw_no_decision(ax, moments, every)
+    ax.set_yticks(range(len(kinds.columns)), kinds.columns, fontsize=12)
+    ax.tick_params(axis="y", length=0)
+    ax.set_xlim(0, until)
+    ax.set_ylim(len(kinds.columns) - 0.5, -0.5)
+    ax.spines[:].set_visible(False)
+    return image

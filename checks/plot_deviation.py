@@ -16,7 +16,7 @@ import pandas as pd
 from matplotlib.colors import LinearSegmentedColormap
 
 from prometheus.deviation import MINUTES, PARTS, common_state, deviation, farthest, moments, whole_halves
-from prometheus.display import mmss, number
+from prometheus.display import NAMES, mmss, number
 from prometheus.drawing import COLORS, draw_change, draw_pitch, save, show
 from prometheus.match_context import score_state, substitutions
 from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_match
@@ -32,12 +32,6 @@ from prometheus.team_metrics import match_metrics
 
 SEED = 23
 SHUFFLES = 10  # shuffled matches; with a moment every 5 minutes they give about 600 moments for each real match
-NAMES = {
-    "line_height": "Back line from own goal", "line_opp_gap": "Back line to opponents",
-    "def_mid_gap": "Back line to midfield", "mid_att_gap": "Midfield to attack", "depth": "Depth", "width": "Width",
-    "stretch_index": "Stretch index", "hull_area": "Hull area", "centroid_x": "Block height",
-    "centroid_y": "Flank (to the left)", "gk_depth": "Goalkeeper from own goal", "ball_depth": "Ball from own goal",
-    "ball_distance": "Nearest player to the ball", "places": "The ten places"}
 
 
 def measure(match):

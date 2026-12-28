@@ -22,6 +22,9 @@ is no score but the reason for that: no decision (Day 24).
   whole_halves() both halves as a whole: what is different after half-time?
   common_state() ahead, level or behind: the one that both halves have most of
   farthest()     the largest distance of a comparison, and what it is
+  runs_outside() the moments beyond the edge that follow one another
+  typical()      the moment that describes such a run best
+  by_kind()      where the game is, and how the team plays: the distances in KINDS, for a picture of the match (Day 25)
 """
 import numpy as np
 import pandas as pd
@@ -34,6 +37,17 @@ from prometheus.time_windows import PHASE_COVERAGE, between
 MINUTES = 5   # the average that is judged
 EVERY = 1     # minutes from one moment to the next
 PARTS = [*METRICS, "places"]
+WHERE = {  # where on the pitch the game is played: when both teams leave this normal together, the game has moved
+    "Up the pitch": ["line_height", "centroid_x", "gk_depth", "ball_depth"],
+    "To the left": ["centroid_y"],
+}
+HOW = {  # how a team plays there: when only one team leaves this normal, that team has changed something
+    "Size of the team": ["depth", "width", "stretch_index", "hull_area"],
+    "Gaps between the lines": ["def_mid_gap", "mid_att_gap"],
+    "Away from opponents and ball": ["line_opp_gap", "ball_distance"],
+    "The ten places": ["places"],
+}
+KINDS = {**WHERE, **HOW}
 
 
 def moments(table, rows, phase, minutes=MINUTES, every=EVERY, before=None):
@@ -119,6 +133,36 @@ def deviation(table, rows, phase, minutes=MINUTES, every=EVERY, before=None):
     # Words are plain objects: with "no decision" everywhere a column would otherwise get another type.
     words = {column: object for column in ("confidence", "no_decision", "what")}
     return pd.DataFrame.from_dict(lines, orient="index", columns=columns).astype(words)
+
+
+def runs_outside(moments, at_least=1):
+    """The runs of moments beyond the edge: one table per run, with `at_least` moments in a row or more.
+
+    moments: from deviation(). A run ends with the half, and with a moment without a decision.
+    """
+    outside = moments["score"] > 1
+    begins = (outside != outside.shift()) | (moments["period"] != moments["period"].shift())
+    runs = moments[outside].groupby(begins.cumsum()[outside])
+    return [run for _, run in runs if len(run) >= at_least]
+
+
+def typical(run):
+    """The moment that describes a run best: the most common reason in it, and of that the middle value."""
+    same = run[run["what"] == run["what"].mode()[0]].sort_values("now", kind="stable")
+    return same.iloc[len(same) // 2]
+
+
+def by_kind(moments):
+    """The largest distance of each kind (KINDS) at every moment, with its sign: more (+) or less (-) than normal.
+
+    moments: from deviation()
+    """
+    def largest(parts):
+        distance = moments[parts].astype(float)
+        most, least = distance.max(axis=1), distance.min(axis=1)
+        return most.where(most >= -least, least)
+
+    return pd.DataFrame({kind: largest(parts) for kind, parts in KINDS.items()})
 
 
 def whole_halves(table, rows, only=None):

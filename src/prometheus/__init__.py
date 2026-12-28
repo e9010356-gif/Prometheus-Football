@@ -16,10 +16,11 @@ match_context    goals, cards, substitutions, long stoppages and half-time in on
 places           the ten average places of a team, who stands on them, and who has changed places
 zones            thirds and lanes of the pitch: words and heat maps
 normal_profile   what is normal for a team in each half, and how far the last minutes may be from it
-deviation        how far a team is from its normal at every moment, because of what, and how sure that is
+deviation        how far a team is from its normal at every moment, because of what, and how sure that is; how
+                 long it stays away, and whether that is about where the game is or how the team plays
 shuffle          a match in which nothing changes, to count false alarms
 camera           a match as a camera would see it, to find out how much has to be in view
 pitch            the size of the pitch and its markings
-display          a time and the number on a shirt as text
+display          a time, the number on a shirt, a metric and the reason for a score as text
 drawing          what the figures in checks/ share; only this one needs the drawing library
 """

@@ -7,8 +7,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from prometheus.deviation import deviation, farthest, whole_halves
-from prometheus.display import mmss
+from prometheus.deviation import WHERE, by_kind, deviation, farthest, runs_outside, typical, whole_halves
+from prometheus.display import mmss, reason
 from prometheus.event_metrics import half_totals, pressing, score_timeline
 from prometheus.match_context import context_events, score_state
 from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_tracking
@@ -529,6 +529,40 @@ def test_the_pressure_leaves_the_normal_after_the_last_goal(real_scores):
     outside = scores[(scores["score"] > 1) & (scores["what"] == "ball_distance")]
     assert set(outside["period"]) == {2} and (outside["timestamp"] / 60).tolist() == [31, 32, 33, 34, 35, 44]
     assert (outside["now"] > outside["normal"] + 1.9).all()          # 7.1 to 7.6 m instead of 5.2 m
+
+
+def test_when_the_teams_stay_beyond_the_edge_and_why(real_scores):
+    found = [(team, phase, run["period"].iloc[0], *(run["timestamp"].iloc[[0, -1]] / 60), reason(typical(run)))
+             for (team, phase), moments in real_scores.items() for run in runs_outside(moments, 3)]
+    assert found == [
+        ("away", "with", 1, 44, 47, "The ten places: moved by 7.8 m"),
+        ("away", "without", 1, 43, 47, "The ten places: moved by 5.1 m"),
+        ("away", "without", 2, 19, 24, "The ten places: moved by 5.0 m"),
+        ("away", "without", 2, 31, 35, "Nearest player to the ball: 7.3 m, normally 5.2 m")]
+
+
+def test_the_game_has_moved_or_the_team_has_changed(real_scores):
+    def beyond(team, phase, minute):
+        kinds = by_kind(real_scores[team, phase])
+        moment, = kinds.index[(real_scores[team, phase]["period"] == 1)
+                              & (real_scores[team, phase]["timestamp"] == 60 * minute)]
+        return {kind: np.sign(distance) for kind, distance in kinds.loc[moment].items() if abs(distance) > 1}
+    # 33:00 to 38:00: the home team pushes the game to the other end. Both teams are there, each in its own view.
+    assert (beyond("home", "with", 38), beyond("away", "without", 38)) == ({"Up the pitch": 1}, {"Up the pitch": -1})
+    # 40:00 to 45:00: only the away team, and only its places.
+    assert (beyond("home", "with", 45), beyond("home", "without", 45)) == ({}, {})
+    assert beyond("away", "with", 45) == beyond("away", "without", 45) == {"The ten places": 1}
+
+
+def test_when_the_game_moves_both_teams_leave_their_normal(real_scores):
+    where = [part for parts in WHERE.values() for part in parts]
+    both = {True: [], False: []}  # is the reason where the game is played? -> is the other team beyond the edge, too?
+    for team, phase in real_scores:
+        other = real_scores["away" if team == "home" else "home", "without" if phase == "with" else "with"]
+        outside = real_scores[team, phase][real_scores[team, phase]["score"] > 1]
+        for frame, what in outside["what"].items():
+            both[what in where].append(other.loc[frame, "score"] > 1)
+    assert [(sum(too), len(too)) for too in both.values()] == [(4, 4), (2, 33)]
 
 
 def test_what_is_different_after_half_time(real_phases, real_looks, real_normals, real_events, real_tables):
