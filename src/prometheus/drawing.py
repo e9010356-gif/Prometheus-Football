@@ -10,10 +10,12 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from matplotlib.colors import LinearSegmentedColormap, to_rgb
+from matplotlib.lines import Line2D
 from matplotlib.patches import Arc, Circle, Patch, Rectangle
 
 from prometheus.deviation import EVERY, WHERE, by_kind, runs_outside, typical
 from prometheus.display import number, reason
+from prometheus.lasting import LASTS, count_points, episodes, reasons_for
 from prometheus.pitch import (CIRCLE_RADIUS, GOAL_AREA_DEPTH, GOAL_AREA_HALF_WIDTH, GOAL_HALF_WIDTH, GOAL_NET_DEPTH,
                               HALF_LENGTH, HALF_WIDTH, PENALTY_AREA_DEPTH, PENALTY_AREA_HALF_WIDTH,
                               PENALTY_SPOT_DISTANCE, PITCH_LENGTH, PITCH_WIDTH)
@@ -348,3 +350,51 @@ def draw_reasons(ax, moments, until=50, every=EVERY):
     ax.set_ylim(len(kinds.columns) - 0.5, -0.5)
     ax.spines[:].set_visible(False)
     return image
+
+
+def draw_count(ax, scores, team, period, until=50, every=EVERY):
+    """Does it last? The count of a team through one half, built of bricks (Day 26, lasting.count_points).
+
+    scores: {(team, phase): table} from deviation()
+    until:  the last minute on the axis
+
+    One brick is one answer "not as usual". Those of this minute are dark, those from before pale; a usual minute takes
+    them all away. From the dashed line on the change is lasting. Grey bricks: not the team, but the game has moved.
+    Whatever gets half of LASTS or more also says why. In a live match there is simply one more column every minute.
+    """
+    for kind, color in (("game", AS_USUAL), ("team", COLORS[team])):
+        count = count_points(scores, team, kind)
+        before = count["points"].groupby(count["episode"]).shift(fill_value=0)[count["period"] == period]
+        count = count[count["period"] == period]
+        pale = [0.6 + 0.4 * part for part in to_rgb(color)]
+        for brick in range(count["points"].max() if len(count) else 0):
+            for here, shade in ((before > brick, pale), ((count["points"] > brick) & (before <= brick), color)):
+                ax.bar(count.loc[here, "timestamp"] / 60, 1, 0.8 * every, bottom=brick, color=shade, edgecolor="white",
+                       linewidth=1.2, zorder=2)
+    draw_no_decision(ax, count, every)
+    ax.axhline(LASTS, color="#404040", linewidth=1.5, linestyle=(0, (6, 4)), zorder=4)
+
+    found = episodes({key: table for key, table in scores.items() if key[0] == team})
+    for _, one in found[(found["period"] == period) & (found["points"] >= LASTS / 2)].iterrows():
+        words = []
+        for phase, text in reasons_for(one, scores).items():
+            name, change = text.split(": ")
+            line = f"{phase} the ball: {name[0].lower()}{name[1:]}"
+            words += [f"{line} {change}"] if len(line + change) < 48 else [line, change]
+        begin = one["begin"] / 60 - 5  # the five minutes before the first moment are a part of it
+        side, at = ("left", begin) if begin + max(map(len, words)) / 2 < until else ("right", until - 0.3)
+        ax.annotate("\n".join(words), (at, one["points"]), xytext=(0, 4), textcoords="offset points", ha=side,
+                    va="bottom", fontsize=11, zorder=7, bbox=dict(facecolor="white", alpha=0.85, linewidth=0, pad=1))
+    ax.set_xlim(0, until)
+    ax.set_ylim(0, LASTS + 5)
+    ax.set_yticks([0, LASTS])
+    ax.spines[["top", "right"]].set_visible(False)
+
+
+def count_legend():
+    """What draw_count() shows, for fig.legend(handles=...)."""
+    return [*(Patch(facecolor=color, label=f"{team}: one answer \"not as usual\"") for team, color in COLORS.items()),
+            Patch(facecolor="#ff9999", label="paler: from the minutes before"),
+            Patch(facecolor=AS_USUAL, label="grey: the game has moved, not the team"),
+            Line2D([], [], color="#404040", linewidth=1.5, linestyle=(0, (6, 4)), label=f"{LASTS} bricks: it lasts"),
+            Patch(label="no decision", **NO_DECISION)]

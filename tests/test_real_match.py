@@ -10,6 +10,7 @@ import pytest
 from prometheus.deviation import WHERE, by_kind, deviation, farthest, runs_outside, typical, whole_halves
 from prometheus.display import mmss, reason
 from prometheus.event_metrics import half_totals, pressing, score_timeline
+from prometheus.lasting import count_points, episodes, reasons_for
 from prometheus.match_context import context_events, score_state
 from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_tracking
 from prometheus.normal_profile import (LIMIT, METRICS, MINUTE_NOISE, RANGE, compare, learn, load_normals,
@@ -563,6 +564,30 @@ def test_when_the_game_moves_both_teams_leave_their_normal(real_scores):
         for frame, what in outside["what"].items():
             both[what in where].append(other.loc[frame, "score"] > 1)
     assert [(sum(too), len(too)) for too in both.values()] == [(4, 4), (2, 33)]
+
+
+def test_only_one_change_lasts(real_scores):
+    # 40:03 of the first half: the away team changes its places. No other time comes near to that.
+    found = episodes(real_scores)
+    lasting = found[found["verdict"] == "lasting"]
+    assert [(one.team, one.kind, one.period, mmss(one.begin), mmss(one.end), one.points, mmss(one.known))
+            for one in lasting.itertuples()] == [("away", "team", 1, "43:00", "47:00", 9, "47:00")]
+    assert reasons_for(lasting.iloc[0], real_scores) == {"with": "The ten places: moved by 7.8 m",
+                                                         "without": "The ten places: moved by 5.1 m"}
+    others = found[found["verdict"] != "lasting"]
+    assert set(others["verdict"]) == {"temporary"} and len(others) == 12
+    assert sorted(others["points"])[-4:] == [3, 3, 4, 6]
+    assert set(others.loc[others["kind"] == "game", "begin"]) == {38 * 60}  # both teams at once: the game has moved
+
+
+def test_a_live_match_knows_it_at_the_same_minute(real_scores):
+    count = count_points(real_scores, "away", "team")
+    late = count[(count["period"] == 1) & (count["timestamp"] >= 42 * 60)]
+    assert late["points"].tolist() == [0, 1, 3, 5, 7, 9]
+    for minute, verdict in ((46, "open"), (47, "lasting")):
+        so_far = {key: scores[(scores["period"] == 1) & (scores["timestamp"] <= 60 * minute)]
+                  for key, scores in real_scores.items()}
+        assert episodes(so_far).iloc[-1][["team", "begin", "verdict"]].tolist() == ["away", 43 * 60, verdict]
 
 
 def test_what_is_different_after_half_time(real_phases, real_looks, real_normals, real_events, real_tables):

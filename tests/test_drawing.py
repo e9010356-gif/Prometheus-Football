@@ -9,8 +9,9 @@ import pandas as pd
 import pytest
 from matplotlib.colors import to_rgb
 
+from hand_made import a_match
 from prometheus.deviation import KINDS, PARTS, WHERE, by_kind
-from prometheus.drawing import AS_USUAL, COLORS, LANES, draw_lanes, draw_reasons, draw_score, in_short_lines
+from prometheus.drawing import AS_USUAL, COLORS, LANES, draw_count, draw_lanes, draw_reasons, draw_score, in_short_lines
 
 LEARNING, LITTLE = "normal not known yet", "too little play"
 
@@ -140,6 +141,58 @@ def test_the_reasons_in_the_picture_are_those_of_the_table(ax):
     # The wide gap is between where the game is and how the team plays.
     widths = {line.get_ydata()[0]: line.get_linewidth() for line in ax.lines}
     assert max(widths, key=widths.get) == len(WHERE) - 0.5
+
+
+# ---------------------------------------------------------------- does it last?
+
+def bricks(ax):
+    """Every brick that was drawn: {(minute, how many are under it): "new", "old", or "grey" for the game}."""
+    names = {to_rgb(COLORS["home"]): "new", to_rgb(AS_USUAL): "grey"}
+    return {(round(bar.get_x() + bar.get_width() / 2, 6), bar.get_y()): names.get(bar.get_facecolor()[:3], "old")
+            for bars in ax.containers for bar in bars if bar.get_height() == 1}
+
+
+def test_every_answer_is_a_brick(ax):
+    draw_count(ax, a_match("..TT. .", "...Tt T"), "home", 1)  # nothing of the other half
+    assert bricks(ax) == {(7, 0): "new", (8, 0): "old", (8, 1): "new", (8, 2): "new", (9, 0): "old", (9, 1): "old",
+                          (9, 2): "old"}
+
+
+def test_a_game_that_has_moved_is_grey(ax):
+    draw_count(ax, a_match("GG.", "..."), "home", 1)
+    assert bricks(ax) == {(5, 0): "grey", (6, 0): "old", (6, 1): "grey"}
+
+
+def test_only_a_large_count_says_why(ax):
+    draw_count(ax, a_match("TTT.TTTT. TTTTT", "......... ....."), "home", 1)
+    label, = ax.texts                                                # and nothing about the other half
+    assert label.get_text() == "with the ball: width 45.1 m, normally 40.0 m"
+    assert label.xy == (9 - 5, 4)                                    # over the count, from where its minutes begin
+
+
+def test_long_words_get_a_line_more_and_stay_inside(ax):
+    scores = a_match("." * 38 + "TTTT", "." * 42)
+    scores["home", "with"]["what"] = "ball_distance"
+    draw_count(ax, scores, "home", 1)
+    label, = ax.texts
+    assert label.get_text() == "with the ball: nearest player to the ball\n45.5 m, normally 40.0 m"
+    assert label.xy[0] < 50 and label.get_horizontalalignment() == "right"
+
+
+def test_a_count_without_an_answer_is_hatched(ax):
+    draw_count(ax, a_match("T--T.", "---.."), "home", 1)
+    assert hatched(ax) == [(0, 4.5), (5.5, 7.5)]                     # and the count waits: its bricks stay
+    assert bricks(ax) == {(5, 0): "new", (6, 0): "old", (7, 0): "old", (8, 0): "old", (8, 1): "new"}
+
+
+@pytest.mark.parametrize("played", [0, 1, 4, 9])
+def test_the_bricks_of_a_live_match_are_the_same_so_far(played):
+    scores = a_match(".TT.TTPTT", "..T..GGT.")
+    figure, (so_far, later) = plt.subplots(1, 2)
+    draw_count(so_far, {key: table.iloc[:played] for key, table in scores.items()}, "home", 1)
+    draw_count(later, scores, "home", 1)
+    assert bricks(so_far) == {brick: color for brick, color in bricks(later).items() if brick[0] < 5 + played}
+    plt.close(figure)
 
 
 # ---------------------------------------------------------------- what happens around the game

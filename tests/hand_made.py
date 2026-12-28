@@ -1,6 +1,7 @@
 """Small hand-made halves whose averages can be worked out on paper, for the tests of the normal and the deviation.
 
 In every table all metrics have the same value, so one of them ("width") stands for all. Five frames per second.
+At the end: hand-made answers of deviation(), one letter per minute, for the tests of what comes after it.
 """
 import numpy as np
 import pandas as pd
@@ -65,3 +66,32 @@ def a_normal(seconds, value, spots=SPOTS, names=NAMES):
 def swapped(a, b):
     """The names after two players have changed places."""
     return [{a: b, b: a}.get(name, name) for name in NAMES]
+
+
+# Why a team is not as usual, and the value then. T and P: it plays in another way, G: the game has moved.
+REASON = {"T": ("width", 45.0), "P": ("places", 5.0), "G": ("line_height", 45.0)}
+
+
+def answers(*halves):
+    """What deviation() says in one phase. Each half is a word with one letter per minute:
+
+    . as usual   T, P, G not as usual (REASON)   t the same as T, but nothing new has been played   - no decision
+    """
+    rows, frame = [], 0
+    for period, half in enumerate(halves, start=1):
+        newest = 0
+        for minute, letter in enumerate(half, start=5):
+            frame += 1500
+            if letter != "t":
+                newest = 60 * minute - 10
+            what, now = REASON.get(letter.upper(), ("depth", 41.0))
+            row = {"period": period, "timestamp": 60.0 * minute, "age": 60 * minute - newest, "frame": frame}
+            rows.append(row | ({"no_decision": "too little play"} if letter == "-" else {
+                "score": 0.5 if letter == "." else 1.2, "what": what, "now": now + minute / 100, "normal": 40.0}))
+    columns = ["period", "timestamp", "age", "no_decision", "score", "what", "now", "normal"]
+    return pd.DataFrame(rows).set_index("frame").reindex(columns=columns)
+
+
+def a_match(with_ball, without, team="home"):
+    """The scores of one team. Several halves are separated by a space."""
+    return {(team, "with"): answers(*with_ball.split()), (team, "without"): answers(*without.split())}

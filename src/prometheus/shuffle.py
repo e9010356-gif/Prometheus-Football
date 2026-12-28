@@ -5,9 +5,17 @@ with a real match nobody can be sure. So it is shuffled like a pack of cards. On
 one team has the ball without an interruption. The spells are dealt out again in another order. The team plays
 exactly the same attacks, with all their ups and downs, but whatever has changed during the match is gone.
 
-  shuffled()  the metric table and the players of one team in one phase, with the spells in another order
+But a match also has waves: for some minutes one team pushes the other one back, and then it is over. In a pack of
+single spells they are gone, too. So there is a stricter test. It cuts the match into blocks of some minutes and deals
+out those, for both teams together: whatever is shorter than a block stays as it was (Day 26).
+
+  shuffled()          the metric table and the players of one team in one phase, with the spells in another order
+  shuffled_minutes()  the same for both teams and phases at once, with whole blocks of minutes in another order
 """
 import numpy as np
+import pandas as pd
+
+from prometheus.time_windows import frames_in
 
 
 def shuffled(table, rows, rng):
@@ -33,3 +41,29 @@ def shuffled(table, rows, rng):
     for column in ("period", "frame", "timestamp"):
         players[column] = rows[column].to_numpy()
     return new, players
+
+
+def shuffled_minutes(series, rng, minutes=2):
+    """The same match with its minutes in another order, in blocks of `minutes`: like `series`, for shuffled().
+
+    series: {key: (table, rows)}, for example for both teams with and without the ball. They all get the same order,
+            so what happens at the same time stays together
+
+    The blocks of both halves are one pack. What is left over at the end of each half stays where it is.
+    """
+    clock = next(iter(series.values()))[0][["period", "timestamp"]]
+    size, place = frames_in(clock, minutes), np.arange(len(clock))
+    starts = np.concatenate([half[:len(half) - size + 1:size] for half in
+                             (place[clock["period"] == period] for period in clock["period"].unique())])
+    block = starts[:, None] + np.arange(size)  # one row per block, with all of its frames
+    source = place.copy()
+    source[block] = block[rng.permutation(len(block))]
+    now = pd.Series(clock.index, index=clock.index[source])  # the frame in which every old frame is played now
+
+    dealt = {}
+    for key, (table, rows) in series.items():
+        content = table.drop(columns=clock.columns).iloc[source].set_axis(table.index)
+        frames = now[rows["frame"]].to_numpy()
+        players = rows.assign(frame=frames, **{column: clock.loc[frames, column].to_numpy() for column in clock})
+        dealt[key] = clock.join(content), players.sort_values("frame", kind="stable", ignore_index=True)
+    return dealt
