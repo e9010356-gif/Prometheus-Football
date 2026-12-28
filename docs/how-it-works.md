@@ -211,7 +211,7 @@ The next steps are about the last two.
 
 "No decision" is better than a guess. So before anything is decided, three questions are asked.
 
-**1. Was it measured?** When a player is out of view, the data source draws a straight line across the gap. Such a line can be recognized: a real player never stays on a perfectly straight line for a whole second, and every measurement shakes by some millimeters. How good is such a guess? In the open play of both sample matches, a line across a gap of 2 s is right to within 1 m for 95% of the time, across 4 s for 58%, and across 10 s for 16%. This chance becomes the `confidence` of the position. Below 50%, that is after 4.6 s, the player counts as out of view.
+**1. Was it measured?** When a player is out of view, the data source draws a straight line across the gap. Such a line can be recognized: a real player never stays on a perfectly straight line for a whole second, and every measurement shakes by some millimeters. (When the data is rounded to centimeters, it takes [4 s](code.md#the-common-data-format).) How good is such a guess? In the open play of both sample matches, a line across a gap of 2 s is right to within 1 m for 95% of the time, across 4 s for 58%, and across 10 s for 16%. This chance becomes the `confidence` of the position. Below 50%, that is after 4.6 s, the player counts as out of view.
 
 ![Home player 1 at the touchline, and how fast a guess becomes worthless](images/day24_filled_in.png)
 *Left: home player 1 is hurt and stands at the touchline. Nobody measured him there, but he made the team look 64 m wide instead of 45 m. Right: the straight line is a good guess for two seconds. The place where a player was seen last is not even good for one.*

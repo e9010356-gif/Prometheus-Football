@@ -6,21 +6,21 @@
 
 ## The common data format
 
-Every input adapter (Metrica now; camera, phone and broadcast video later) produces the same two tables. The engine reads only these, so it does not depend on where the data came from.
+Every input adapter (Metrica and DFL now; camera, phone and broadcast video later) produces the same two tables. The engine reads only these, so it does not depend on where the data came from.
 
 **Positions**, one row per object per frame:
 
 | column | meaning |
 |---|---|
 | `period` | 1 or 2 |
-| `frame` | frame number (Metrica: 25 per second) |
+| `frame` | frame number (both sources: 25 per second). The second half goes on counting where the first one ends |
 | `timestamp` | seconds since the start of the period |
 | `team` | `home`, `away` or `ball` |
-| `player_id` | e.g. `Player11`; the ball is `ball` |
+| `player_id` | e.g. `Player11`, or with a name `33 F. Kastenmeier`; the ball is `ball` |
 | `is_goalkeeper` | `True` for a goalkeeper. A source that does not tell (Metrica) can ask `goalkeeper.find_goalkeepers()`, which looks who stands behind all the others |
 | `x`, `y` | meters, origin at the centre spot, x to the right (−52.5 … 52.5), y up (−34 … 34) |
 | `confidence` | 1 = measured; less = a guess, and how likely it is right to within 1 m; 0 = unknown. A source that does not tell which positions are filled in (Metrica) can ask `confidence.mark_guesses()` |
-| `is_visible` | `False` when the position is unknown, or a guess that is more likely wrong than right. Nothing is measured with such a row |
+| `is_visible` | `False` when the position is unknown, or a guess that is more likely wrong than right, and for the ball while a source says that the game is stopped (DFL). Nothing is measured with such a row |
 
 - A player who is not on the pitch has no row. A player who is on the pitch but out of view, and a missing ball, keep their rows with `is_visible = False`: the system has to know how many players it does not see. Gaps are never filled with the team's usual positions, because that would hide exactly the changes the system is looking for.
 - For analysis, `normalize_direction()` rotates the periods in which the chosen team attacks to the left by 180°: (x, y) → (−x, −y). A rotation keeps the team's left and right flanks; flipping only x would swap them.
@@ -36,7 +36,7 @@ Every input adapter (Metrica now; camera, phone and broadcast video later) produ
 | `type`, `outcome` | what happened and how it ended (next table) |
 | `team`, `player_id`, `receiver_id` | who did it, and the teammate who got the ball |
 | `frame`, `timestamp`, `start_x`, `start_y` | the start |
-| `end_frame`, `end_timestamp`, `end_x`, `end_y` | the end: when and where the ball arrives |
+| `end_frame`, `end_timestamp`, `end_x`, `end_y` | the end: when and where the ball arrives. The place is empty when a source does not tell it (DFL) |
 
 | type | meaning | outcomes |
 |---|---|---|
@@ -49,10 +49,16 @@ Every input adapter (Metrica now; camera, phone and broadcast video later) produ
 | `recovery` | the team wins the ball | `interception`, `tackle`, `save`, `block`, `loose_ball` |
 | `duel` | two players fight for the ball | `won`, `lost`, `even` |
 | `fouled` | the player is fouled | `free_kick` |
-| `restart` | the ball comes back into play | `kick_off`, `throw_in`, `free_kick`, `corner`, `penalty` |
+| `restart` | the ball comes back into play | `kick_off`, `throw_in`, `free_kick`, `corner`, `penalty`, `goal_kick` |
 | `card` | the referee shows a card | `yellow`, `red` |
 
 In the sample match all 1,664 events with a position start exactly where the tracking data has that player in that frame (to within 0.62 m; Metrica rounds event positions to a hundredth of the pitch).
+
+**DFL files** of the Bundesliga need three more steps. How well they work was tested with the two Metrica matches, written in the DFL format.
+
+- *One small file.* The positions of a match are 350 to 420 MB of text. `get_data.py` reads them once and packs the whole match into `data/raw/<match>.zip`, about 3 MB. It keeps, for every player and the ball, the frame numbers and the positions in whole centimeters, for the ball also its height, who has it and whether the game is on, and the two other files as they are.
+- *Filled-in positions.* With whole centimeters a real player seems to be on a straight line much more often than with millimeters. Asking for 1 s on a line would call 24% of the real positions in open play filled in. DFL positions have to be on it for 4 s: that is wrong for 0.07%, and still finds 98% or more of the gaps that matter.
+- *The event clock.* People write the events down while they watch, a second or two late and not always equally late. A pass happens when the ball leaves the feet of this player, and the positions know when that is. So the usual lateness of each half is taken away, and every pass, shot and ball win moves to the nearest such moment, by 3 s at most. With written times that are off by 1.8 s, this brings 85% of the passes back to within 0.4 s of the truth; without it, it is 18%. One number needs more than that: PPDA asks who had the ball 0.4 s before a tackle. It would be 22% off on average, so for these matches there is no PPDA. The pressure on the ball, which comes from the positions, does not need any event.
 
 **What is normal** comes out of a match as one JSON file, `profiles/<match>.json`, with one entry per team, phase (`with` or `without` the ball) and period:
 
@@ -67,12 +73,15 @@ In the sample match all 1,664 events with a position start exactly where the tra
 
 ## The files
 
-`main.py` runs the whole pipeline. Everything it uses is in the engine:
+`main.py` runs the whole pipeline for one match, and `get_data.py` downloads the open matches. Everything they use is in the engine:
 
 | `src/prometheus/` | what it does |
 |---|---|
+| `matches.py` | The open matches by name: which files they have, and who reads them |
 | `metrica_adapter.py` | Metrica tracking CSV → meters, per-period clock, common data format |
 | `metrica_events.py` | Metrica event CSV → common event format; decides what counts as a pass |
+| `dfl_adapter.py` | DFL (Bundesliga) files → one small file per match → meters, per-period clock, common data format |
+| `dfl_events.py` | DFL events → common event format, at the moment in which they really happen |
 | `schema.py` | Common data formats for positions and events: columns, checks, attack direction, direction normalization |
 | `shape.py` | Team shape in every frame: depth, width, centre, stretch index, hull area, back line and the gaps between the lines |
 | `confidence.py` | Which positions nobody measured and how likely they are right, and how sure an answer is: high, medium, low or no decision |
@@ -97,6 +106,7 @@ In the sample match all 1,664 events with a position start exactly where the tra
 | `checks/` | figures and tables for checking the engine by eye |
 |---|---|
 | `check_direction.py` | Average positions per half, raw vs. normalized |
+| `check_bundesliga.py` | Whether the Bundesliga files are read correctly: frames, goals, goalkeepers, left and right and substitutions against what DFL and the paper about this data say, and how often our own rules agree with DFL |
 | `check_shape.py` | Shape metrics drawn on the pitch in three random frames, with an independent second calculation |
 | `check_lines.py` | The three lines drawn on the pitch in the same frames, with an independent second calculation |
 | `plot_compactness.py` | Block height, flank, stretch index and hull area over the whole match |
@@ -123,4 +133,4 @@ In the sample match all 1,664 events with a position start exactly where the tra
 
 `tests/` holds the automatic tests: small hand-made examples whose answers can be worked out on paper, and the real match (skipped when the data is not downloaded). Every script in `checks/` draws or prints a comparison with something that does not know about the rule it checks: the event data, or a second calculation.
 
-`plot_goalkeeper.py`, `plot_possession.py`, `plot_phases.py`, `plot_turnovers.py`, `plot_context.py`, `plot_places.py`, `plot_normal.py`, `plot_deviation.py`, `plot_confidence.py`, `plot_score.py` and `plot_lasting.py` also test the second match when the same three files of `Sample_Game_2` are in `data/raw/`.
+`plot_goalkeeper.py`, `plot_possession.py`, `plot_phases.py`, `plot_turnovers.py`, `plot_context.py`, `plot_places.py`, `plot_normal.py`, `plot_deviation.py`, `plot_confidence.py`, `plot_score.py` and `plot_lasting.py` also test the second match when it is in `data/raw/`.

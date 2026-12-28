@@ -58,7 +58,7 @@ The match was played again, seen by cameras that follow the ball and show only a
 
 ## How it works
 
-1. **Read** the positions of all players and the ball, 25 times per second, into one common format. The rest does not care where they came from.
+1. **Read** the positions of all players and the ball, 25 times per second, into one common format. The rest does not care where they came from: the same match, written in the files of the German Bundesliga, gives the same answers.
 2. **Sort the moments.** Who has the ball, and is the game on? Worked out from the positions alone; the event data agrees 97% and 99% of the time.
 
    ![Who has the ball, on the pitch and from the distances](docs/images/day16_who_has_the_ball.png)
@@ -107,7 +107,7 @@ It is made to run during a match: played as if it were live, a recording gives t
 | V2 | phone camera, for lower leagues and academies | planned |
 | V3 | TV broadcast, wide shots only | planned |
 
-Done in V0: reading, sorting, measuring, comparing, the normal profile of each half with and without the ball, the deviation score through the match, what is behind it, how sure it is, and whether it lasts. Next: the exact beginning of a change, and slow changes (CUSUM, EWMA, `ruptures`) → evidence report.
+Done in V0: reading, sorting, measuring, comparing, the normal profile of each half with and without the ball, the deviation score through the match, what is behind it, how sure it is, whether it lasts, and a reader for the open Bundesliga data. Next: five matches of the same Bundesliga team, the exact beginning of a change, and slow changes (CUSUM, EWMA, `ruptures`) → evidence report.
 
 ## Quick start
 
@@ -120,23 +120,30 @@ python -m venv .venv
 # Windows: .venv\Scripts\Activate.ps1    macOS/Linux: source .venv/bin/activate
 pip install -e ".[dev]"   # the engine, its libraries and pytest
 
-# Metrica Sample_Game_1: tracking data (about 33 MB per file) and event data
-curl -L --create-dirs -o data/raw/Sample_Game_1_RawTrackingData_Home_Team.csv https://raw.githubusercontent.com/metrica-sports/sample-data/master/data/Sample_Game_1/Sample_Game_1_RawTrackingData_Home_Team.csv
-curl -L --create-dirs -o data/raw/Sample_Game_1_RawTrackingData_Away_Team.csv https://raw.githubusercontent.com/metrica-sports/sample-data/master/data/Sample_Game_1/Sample_Game_1_RawTrackingData_Away_Team.csv
-curl -L --create-dirs -o data/raw/Sample_Game_1_RawEventsData.csv https://raw.githubusercontent.com/metrica-sports/sample-data/master/data/Sample_Game_1/Sample_Game_1_RawEventsData.csv
-
+python get_data.py              # two open matches of Metrica Sports, 130 MB
 python main.py                  # the whole pipeline: load, check, measure, compare, learn, score, decide
+python main.py 2                # the same for the second match
 python -m pytest                # automatic tests
 python checks/plot_places.py    # figures, for example the first one above
 ```
 
-Run everything from the project folder. In Windows PowerShell, type `curl.exe` instead of `curl`. Figures are saved to `figures/`, and what is normal for each team to `profiles/`.
+There are also five open matches of Fortuna Düsseldorf in the second Bundesliga. The files are large, but each match is packed into one of about 3 MB, and only that one is needed afterwards:
+
+```bash
+python get_data.py bundesliga   # 1.8 GB; an interrupted download goes on where it stopped
+python main.py J03WOH           # Düsseldorf - Regensburg 4-0, 26 August 2022
+```
+
+This reader is new. So far it was tested with a few seconds of a real DFL file and with the two Metrica matches written in the same format. `python checks/check_bundesliga.py` compares what it reads with what DFL and the paper about this data say.
+
+Run everything from the project folder. On Windows it is `py` instead of `python`. Figures are saved to `figures/`, and what is normal for each team to `profiles/`.
 
 ## What is where
 
 | | |
 |---|---|
 | `main.py` | the whole pipeline in one command |
+| `get_data.py` | downloads the open matches |
 | `src/prometheus/` | the engine |
 | `checks/` | figures and tables for checking the engine by eye |
 | `tests/` | automatic tests |
@@ -145,4 +152,7 @@ Run everything from the project folder. In Windows PowerShell, type `curl.exe` i
 
 ## Data
 
-Tracking and event data: [Metrica Sports sample data](https://github.com/metrica-sports/sample-data). Thanks to Metrica Sports for publishing it. The data is not included in this repository; the commands above download it.
+The data is not included in this repository; `get_data.py` downloads it.
+
+- [Metrica Sports sample data](https://github.com/metrica-sports/sample-data): tracking and event data of two anonymous matches. Thanks to Metrica Sports for publishing it.
+- Tracking and event data of the German Bundesliga, season 2022/23, provided by the Deutsche Fußball Liga (DFL) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): Bassek, M., Rein, R., Weber, H., Memmert, D. (2025). An integrated dataset of spatiotemporal and event data in elite soccer. *Scientific Data* 12, 195. <https://doi.org/10.1038/s41597-025-04505-y>. Downloaded from the [copy of PySport](https://huggingface.co/datasets/pysport/idsse-data).
