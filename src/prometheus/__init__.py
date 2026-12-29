@@ -22,6 +22,7 @@ normal_profile   what is normal for a team in each half, and how far the last mi
 deviation        how far a team is from its normal at every moment, because of what, and how sure that is; how
                  long it stays away, and whether that is about where the game is or how the team plays
 lasting          does it last, or is it only some minutes that mean nothing?
+steps            when does a series change, and how sure is that moment? (not a part of main.py yet)
 shuffle          matches in which nothing changes, to count false alarms
 camera           a match as a camera would see it, to find out how much has to be in view
 pitch            the size of the pitch and its markings
