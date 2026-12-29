@@ -36,7 +36,7 @@ from prometheus.team_metrics import match_metrics
 
 SEED = 25
 SAME_PLAY = [(("home", "with"), ("away", "without")), (("away", "with"), ("home", "without"))]  # seen from both sides
-TITLES = {"Sample_Game_1": "The home team plays as usual. The away team does not",
+TITLES = {"Sample_Game_1": "Most minutes are as usual. After its change at 40:03 those of the away team are not",
           "Sample_Game_2": "Both teams play as usual, until the game moves to one side near the end"}
 
 
@@ -160,7 +160,7 @@ def draw_why(scores, clock):
     fig.suptitle("Has the game moved, or has the team changed? What is behind the score, dot = beyond the edge\n"
                  "dots in the two upper rows, for both teams at once and in opposite colours: "
                  "the game is played somewhere else\n"
-                 "dots in the four lower rows, for one team only: this team plays in another way", fontsize=14)
+                 "dots in the four lower rows: this team plays in another way", fontsize=14)
     return fig
 
 

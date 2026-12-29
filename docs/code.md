@@ -58,7 +58,7 @@ In the sample match all 1,664 events with a position start exactly where the tra
 
 - *One small file.* The positions of a match are 350 to 420 MB of text. `get_data.py` reads them once and packs the whole match into `data/raw/<match>.zip`, about 3 MB. It keeps, for every player and the ball, the frame numbers and the positions in whole centimeters, for the ball also its height, who has it and whether the game is on, and the two other files as they are.
 - *Filled-in positions.* With whole centimeters a real player seems to be on a straight line much more often than with millimeters. Asking for 1 s on a line would call 24% of the real positions in open play filled in. DFL positions have to be on it for 4 s: that is wrong for 0.07%, and still finds 98% or more of the gaps that matter.
-- *The event clock.* People write the events down while they watch, a second or two late and not always equally late. A pass happens when the ball leaves the feet of this player, and the positions know when that is. So the usual lateness of each half is taken away, and every pass, shot and ball win moves to the nearest such moment, by 3 s at most. With written times that are off by 1.8 s, this brings 85% of the passes back to within 0.4 s of the truth; without it, it is 18%. One number needs more than that: PPDA asks who had the ball 0.4 s before a tackle. It would be 22% off on average, so for these matches there is no PPDA. The pressure on the ball, which comes from the positions, does not need any event.
+- *The event clock.* People write the events down while they watch, a second or two off and not always equally much; in the five matches they are 0.8 to 2.0 s too early. A pass happens when the ball leaves the feet of this player, and the positions know when that is. So what is usual in each half is taken away, and every pass, shot and ball win moves to the nearest such moment, by 3 s at most. For the shots DFL has worked out the frame itself, and these are within 0.1 s of it. With written times that are off by 1.8 s, this brings 85% of the passes back to within 0.4 s of the truth; without it, it is 18%. One number needs more than that: PPDA asks who had the ball 0.4 s before a tackle. It would be 22% off on average, so for these matches there is no PPDA. The pressure on the ball, which comes from the positions, does not need any event.
 
 **What is normal** comes out of a match as one JSON file, `profiles/<match>.json`, with one entry per team, phase (`with` or `without` the ball) and period:
 
@@ -69,7 +69,7 @@ In the sample match all 1,664 events with a position start exactly where the tra
 | `average` | the average of every metric, in the units of [What it measures](how-it-works.md#what-it-measures) |
 | `places` | the ten places: `ahead` and `left` of the centre of the team in meters, the player who stands there most, and his `share` of the time |
 
-`null` = no answer. `version` gets a new number when a metric changes its meaning, and a file of another version is refused.
+`null` = no answer. The file also has the names of both `clubs`, when they are known: that is how `earlier.py` finds the other matches of a club. `version` gets a new number when a metric changes its meaning or something is added, and a file of another version is refused.
 
 ## The files
 
@@ -92,11 +92,12 @@ In the sample match all 1,664 events with a position start exactly where the tra
 | `phases.py` | Open play, set pieces and stoppages from the positions alone, every metric with and without the ball, the balls won, and every moment in which the ball changes hands |
 | `event_windows.py` | The seconds around an event: cuts the same window out of the metrics around every event, and averages them |
 | `match_context.py` | Goals, cards, substitutions, long stoppages and half-time in one list, and the score in every frame |
-| `places.py` | The ten average places of a team, from the positions and not from the names, who stands on each of them, how far they move from one part of the match to another, and which players change places |
+| `places.py` | The ten average places of a team, from the positions and not from the names, who stands on each of them, how far they move from one part of the match to another, which players change places, and how far the maps of two matches are apart |
 | `zones.py` | Thirds and lanes of the pitch, and how the ball or the players are spread over them |
 | `time_windows.py` | Averages of the last 1, 3 and 5 minutes (recorded or live), how much play is behind them, and the normal ups and downs of each metric |
 | `normal_profile.py` | What is normal for a team in each half, with and without the ball: learned from its first minutes and from the half before, how far an average may be from it, how far any part of a match is from it, and the file in which it is saved |
 | `deviation.py` | The deviation score: how far the last minutes are from the normal at every moment, because of what and how sure that is, or why there is no decision; the times in which it stays beyond the edge, and whether the reason is where the game is played or how the team plays; what is different after half-time |
+| `earlier.py` | Does a team stand as in its earlier matches? Compares its ten places with those that were saved |
 | `lasting.py` | Does it last? Counts for each team how often it is not as usual, with the ball and without it, until a usual minute comes: a lasting change or a temporary one, and since when it is known |
 | `shuffle.py` | Matches in which nothing changes, to count false alarms: the same spells with the ball in another order, or whole blocks of minutes of both teams |
 | `camera.py` | A match as a camera would see it that shows only a part of the pitch, to find out how much the system has to see |
@@ -106,7 +107,7 @@ In the sample match all 1,664 events with a position start exactly where the tra
 | `checks/` | figures and tables for checking the engine by eye |
 |---|---|
 | `check_direction.py` | Average positions per half, raw vs. normalized |
-| `check_bundesliga.py` | Whether the Bundesliga files are read correctly: frames, goals, goalkeepers, left and right and substitutions against what DFL and the paper about this data say, and how often our own rules agree with DFL |
+| `check_bundesliga.py` | Whether the Bundesliga files are read correctly: frames, goals, goalkeepers, left and right, substitutions and red cards against what DFL and the paper about this data say, and how often our own rules agree with DFL |
 | `check_shape.py` | Shape metrics drawn on the pitch in three random frames, with an independent second calculation |
 | `check_lines.py` | The three lines drawn on the pitch in the same frames, with an independent second calculation |
 | `plot_compactness.py` | Block height, flank, stretch index and hull area over the whole match |
@@ -123,7 +124,8 @@ In the sample match all 1,664 events with a position start exactly where the tra
 | `plot_deviation.py` | How often the score is above 1 when nothing has changed (shuffled matches) and in the real match, one moment as usual and one that is not, and the second half against the first one |
 | `plot_confidence.py` | How many positions are filled in and how good such a guess is, and how often a change is still noticed when a camera shows only a part of the pitch |
 | `plot_score.py` | The score through the whole match and what is behind it, how often and how long each team is beyond the edge, and whether both teams are when the game has moved. With a number, for example `100`, it also shuffles the match so many times and counts how often that happens by luck |
-| `plot_lasting.py` | Every time a team is not as usual and whether it lasts, the count of both teams through the whole match. With a number, for example `40`, it also counts how often something seems to last in shuffled matches, and how soon a known change is found |
+| `plot_lasting.py` | Every time a team is not as usual and whether it lasts, the count of both teams through the whole match; with the name of a match, for example `J03WPY`, for that one. With a number, for example `40`, it also counts how often something seems to last in shuffled matches, and how soon a known change is found |
+| `plot_matches.py` | Fortuna Düsseldorf from match to match: its averages against those of its opponents, its ten places in five matches, and the largest change of a team at half-time |
 | `noise_floor.py` | How much every metric moves in normal play, over all moments and with and without the ball, for each window length |
 | `play_live.py` | Plays the recorded match as if it were live, second by second, and times it |
 
@@ -131,6 +133,6 @@ In the sample match all 1,664 events with a position start exactly where the tra
 
 ## Checking
 
-`tests/` holds the automatic tests: small hand-made examples whose answers can be worked out on paper, and the real match (skipped when the data is not downloaded). Every script in `checks/` draws or prints a comparison with something that does not know about the rule it checks: the event data, or a second calculation.
+`tests/` holds the automatic tests: small hand-made examples whose answers can be worked out on paper, one match of Metrica and one of the Bundesliga (skipped when the data is not downloaded). Every script in `checks/` draws or prints a comparison with something that does not know about the rule it checks: the event data, or a second calculation.
 
 `plot_goalkeeper.py`, `plot_possession.py`, `plot_phases.py`, `plot_turnovers.py`, `plot_context.py`, `plot_places.py`, `plot_normal.py`, `plot_deviation.py`, `plot_confidence.py`, `plot_score.py` and `plot_lasting.py` also test the second match when it is in `data/raw/`.

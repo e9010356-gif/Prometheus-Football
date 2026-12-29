@@ -13,7 +13,7 @@ One table with a column for every match in data/raw. "OK" or "NO" stands behind 
   players         never more than eleven of a team at once. 12 for a moment is possible: at a substitution
   goalkeepers     who stands behind all the others (goalkeeper.py) is the goalkeeper on DFL's team sheet
   sides           who plays on the left on that sheet stands farther to the left than who plays on the right
-  substitutions   as many in the positions as in the events
+  substitutions   as many in the positions as in the events; and who goes off while nobody comes on has seen a red card
 
 And how well our own rules do, compared with what DFL has written down. There is no right or wrong here:
 
@@ -21,7 +21,7 @@ And how well our own rules do, compared with what DFL has written down. There is
   stoppages found     how much of the stopped time phases.py would find if nobody told it that the game is stopped, as
                       with a camera; and how much of the played time it would wrongly call stopped
   on a line           positions that look filled in. With whole centimeters 0.5% are nothing but rounding
-  events are late     how much later than the positions they are written down, first and second half
+  events written      how much earlier or later than it happens they are written down, first and second half
   ball at a pass      how far it is from the passer at the written time, and after the reader has moved the pass
   shots               how far they are from the moment that DFL has worked out itself, if it is in the file
 """
@@ -69,15 +69,17 @@ def the_facts(name, match, events, recording):
     goals = half_totals(events)["goals"].groupby("team").sum()
     result = f"{goals['home']}:{goals['away']}"
     frames, sides = sum(recording.lengths.values()), left_minus_right(match, recording)
-    changes = len(substitutions(match))
+    changes = substitutions(match)
+    comes, leaves = changes["player_id"].notna().sum(), changes["player_id"].isna().sum()
     written = sum(event[0].tag == "Substitution" for event in recording.events.iter("Event") if len(event))
+    red = ((events["type"] == "card") & (events["outcome"] == "red")).sum()
     return {
         "frames": f"{frames:,} {verdict(frames == IN_THE_PAPER[name])}",
         "goals": f"{result} {verdict(result == recording.result)}",
         "players": f"{most.max().max()} at most, {twelve:.1f} s {verdict(twelve < 10)}",
         "goalkeepers": verdict((find_goalkeepers(match) == match["is_goalkeeper"]).all()),
         "sides": f"{sides:.0f} m apart {verdict(sides > 5)}",
-        "substitutions": f"{changes} and {written} {verdict(changes == written)}",
+        "substitutions": f"{comes} and {written}{', 1 sent off' * leaves} {verdict((comes, leaves) == (written, red))}",
     }
 
 
@@ -125,7 +127,7 @@ def the_event_clock(recording):
                 begins = 10_000 if period == first else 100_000  # where DFL begins to count
                 shots.append(moved[number] - recording.begins[period] + begins - int(calculated))
     return {
-        "events are late": " and ".join(f"{one:.1f} s" for one in late),
+        "events written": " and ".join(f"{abs(one):.1f} s {'late' if one > 0 else 'early'}" for one in late),
         "ball at a pass": f"{np.median(before):.1f} m, moved {np.median(after):.1f} m",
         "shots": f"{np.median(np.abs(shots)) / FPS:.1f} s off" if shots else "-",
     }

@@ -1,19 +1,23 @@
 """Day 26: does it last? When is a change more than some minutes that mean nothing?
 
-Printed checks, for both sample matches when the second one is in data/raw: every time a team was not as usual, how
-many points it got (lasting.py), and whether it lasted.
+    python checks/plot_lasting.py            both sample matches, when the second one is in data/raw
+    python checks/plot_lasting.py J03WPY     any other match (matches.py)
+
+Printed: every time a team was not as usual, how many points it got (lasting.py), and whether it lasted.
 
 Figure 1 (day26_lasting.png): the count of both teams through the whole match, under what happens around the game.
 
     python checks/plot_lasting.py 40
 
-also asks how good the rule is, with 40 matches of each kind made of every sample match, and draws the answer:
+also asks how good the rule is, with 40 matches of each kind made of every match that is in data/raw, and draws the
+answer:
 
   - the match is shuffled, so that nothing can have changed. How often does something seem to last? This is how LASTS
     was chosen. A stricter test shuffles whole minutes of both teams, so that waves of pressure stay in one piece.
   - then one team begins to play in another way, at a known minute. How often is that found, and how soon?
 
-Figure 2 (day26_known_changes.png): how soon a known change is called lasting. With 40 this takes about half an hour.
+Figure 2 (day26_known_changes.png): how soon a known change is called lasting. With 40 this takes about a quarter of
+an hour for every match.
 """
 import sys
 
@@ -26,8 +30,7 @@ from prometheus.display import mmss
 from prometheus.drawing import count_legend, draw_count, draw_lanes, save, show
 from prometheus.lasting import LASTS, WORDS, episodes, reasons_for
 from prometheus.match_context import context_events
-from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_match
-from prometheus.metrica_events import EVENTS_PATH, load_events, second_sample
+from prometheus.matches import BUNDESLIGA, METRICA, find, is_here, load
 from prometheus.phases import phase_tables, play_state
 from prometheus.places import looks
 from prometheus.possession import team_in_possession
@@ -36,8 +39,10 @@ from prometheus.shuffle import shuffled, shuffled_minutes
 from prometheus.team_metrics import match_metrics
 
 SEED = 26
-TITLES = {"Sample_Game_1": "Only one change lasts: the away team, after it has changed its places at 40:03",
-          "Sample_Game_2": "Nothing lasts. Near the end it is the game that has moved, not a team"}
+TITLES = {"Sample_Game_1": "The away team changes its places at 40:03, but the half is over before that is proven",
+          "Sample_Game_2": "Nothing lasts",
+          "J03WPY": "Nürnberg leads 1-0 and closes up for the last quarter of an hour",
+          "J03WQQ": "Düsseldorf leads 1-0 and closes up for the last quarter of an hour"}
 
 # What one team does in another way: how far its players go up the pitch, from the deepest (1) to the highest one (10).
 CHANGES = {
@@ -154,7 +159,7 @@ def print_known_changes(found):
 
 # ---------------------------------------------------------------- the figures
 
-def draw_match(scores, clock, context, state, title):
+def draw_match(scores, clock, context, state, title, clubs):
     """Figure 1: what happens around the game, and the count of both teams."""
     fig, axes = plt.subplots(3, 2, figsize=(16, 8.4), sharex=True, layout="constrained", height_ratios=[0.6, 1.5, 1.5])
     until = max(50, np.ceil(clock["timestamp"].max() / 60))
@@ -168,7 +173,7 @@ def draw_match(scores, clock, context, state, title):
             for minute in around.loc[(around["kind"] == "substitution") & (around["team"] == team), "timestamp"] / 60:
                 ax.axvline(minute, color="gray", linewidth=1.2, linestyle=":", zorder=1)
             if period == 1:
-                ax.set_title(team, loc="left", fontsize=14, fontweight="bold")
+                ax.set_title(clubs.get(team, team), loc="left", fontsize=14, fontweight="bold")
         column[-1].set_xlabel("Period clock (min)", fontsize=12)
     events, _ = axes[0, 1].get_legend_handles_labels()
     fig.legend(handles=count_legend() + events, loc="outside lower center", ncols=len(count_legend()), fontsize=11)
@@ -202,16 +207,20 @@ def draw_known_changes(found, times):
     return fig
 
 
+def what_to_do(words):
+    """The words behind the command: (names of matches, how many matches of each kind to test the rule)."""
+    numbers = [int(word) for word in words if word.isdigit() and int(word) > 2]  # 1 and 2 are the sample matches
+    names = [find(word) for word in words if not (word.isdigit() and int(word) > 2)]
+    everything = [name for name in [*METRICA, *(BUNDESLIGA if numbers else [])] if is_here(name)]
+    return names or everything or [find("1")], *(numbers or [0])
+
+
 if __name__ == "__main__":
-    times = int(sys.argv[1]) if len(sys.argv) > 1 else 0
-    print("Loading the match, computing the score of both teams...", flush=True)
-    match = load_match(HOME_PATH, AWAY_PATH)
-    samples = {"Sample_Game_1": (match, load_events(EVENTS_PATH, match))}
-    if other := second_sample():
-        samples["Sample_Game_2"] = other
+    names, times = what_to_do(sys.argv[1:])
     known, rng = {}, np.random.default_rng(SEED)
-    for name, (match, events) in samples.items():
-        print(f"\n{name}:", flush=True)
+    for name in names:
+        print(f"\n{name}: computing the score of both teams...", flush=True)
+        _, match, events, clubs, _ = load(name)
         owner, state = team_in_possession(match), play_state(match)
         series = measure(match, owner, state)
         scores = score(series)
@@ -221,8 +230,9 @@ if __name__ == "__main__":
             for change, minutes in minutes_until_known(match, owner, state, series, times, rng).items():
                 known[change] = known.get(change, []) + minutes
         clock = match[match["team"] == BALL].set_index("frame")[["period", "timestamp"]]
-        save(draw_match(scores, clock, context_events(match, events, state), state, TITLES[name]),
-             f"day26_lasting{'' if name == 'Sample_Game_1' else '_second_match'}.png")
+        title = TITLES.get(name, " - ".join(clubs.values()))
+        save(draw_match(scores, clock, context_events(match, events, state), state, title, clubs),
+             f"day26_lasting{'' if name == 'Sample_Game_1' else '_' + name}.png")
     if times:
         print()
         print_known_changes(known)
