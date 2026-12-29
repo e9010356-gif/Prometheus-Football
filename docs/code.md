@@ -99,10 +99,11 @@ In the sample match all 1,664 events with a position start exactly where the tra
 | `deviation.py` | The deviation score: how far the last minutes are from the normal at every moment, because of what and how sure that is, or why there is no decision; the times in which it stays beyond the edge, and whether the reason is where the game is played or how the team plays; what is different after half-time |
 | `earlier.py` | Does a team stand as in its earlier matches? Compares its ten places with those that were saved |
 | `lasting.py` | Does it last? Counts for each team how often it is not as usual, with the ball and without it, until a usual minute comes: a lasting change or a temporary one, and since when it is known |
-| `steps.py` | When did it change? Draws a line with steps through a series, as few of them as possible, and says how sure the moment of each one is. Not a part of `main.py` yet |
+| `steps.py` | When does a series change? Draws a line with steps through it, as few of them as possible, and says how sure the moment of each one is |
+| `changes.py` | When does a team change, and what? Every metric of both teams and the place of every player, minute by minute, and their steps: which metrics change together, and who goes to another place |
 | `shuffle.py` | Matches in which nothing changes, to count false alarms: the same spells with the ball in another order, or whole blocks of minutes of both teams |
 | `camera.py` | A match as a camera would see it that shows only a part of the pitch, to find out how much the system has to see |
-| `pitch.py`, `display.py` | The size of the pitch and its markings; a time, a shirt number, a metric and the reason for a score as text |
+| `pitch.py`, `display.py` | The size of the pitch and its markings; a time, a shirt number, a place, a metric and the reason for a score as text |
 | `drawing.py` | What the figures share: colours, the pitch, maps of the places, whole-match panels, what happens around the game, the score of a half minute by minute, what is behind it, and the count that tells whether it lasts. Only the scripts in `checks/` need it |
 
 | `checks/` | figures and tables for checking the engine by eye |
@@ -128,6 +129,7 @@ In the sample match all 1,664 events with a position start exactly where the tra
 | `plot_lasting.py` | Every time a team is not as usual and whether it lasts, the count of both teams through the whole match; with the name of a match, for example `J03WPY`, for that one. With a number, for example `40`, it also counts how often something seems to last in shuffled matches, and how soon a known change is found |
 | `plot_matches.py` | Fortuna Düsseldorf from match to match: its averages against those of its opponents, its ten places in five matches, and the largest change of a team at half-time |
 | `plot_steps.py` | The steps in made-up halves, in which the true moment is known: how often one is found, how far off it is, how often there is one although nothing changes, and whether the library `ruptures` finds the same. It needs no match |
+| `plot_changes.py` | The players who go to another place, on the pitch and minute by minute, and how many of the changes come with a goal, a substitution, a red card or a long stoppage; with the name of a match for that one. With a number, for example `40`, it also counts how often there is a step in shuffled matches, and which known changes of a team or of a player are found, and how soon |
 | `noise_floor.py` | How much every metric moves in normal play, over all moments and with and without the ball, for each window length |
 | `play_live.py` | Plays the recorded match as if it were live, second by second, and times it |
 
@@ -145,6 +147,6 @@ A faster way has to give the same answers. When the engine was rewritten for thi
 
 ## Checking
 
-`tests/` holds the automatic tests: small hand-made examples whose answers can be worked out on paper, one match of Metrica and one of the Bundesliga (skipped when the data is not downloaded). Every script in `checks/` draws or prints a comparison with something that does not know about the rule it checks: the event data, or a second calculation.
+`tests/` holds the automatic tests: small hand-made examples whose answers can be worked out on paper, one match of Metrica and two of the Bundesliga (skipped when the data is not downloaded). Every script in `checks/` draws or prints a comparison with something that does not know about the rule it checks: the event data, or a second calculation.
 
-`plot_goalkeeper.py`, `plot_possession.py`, `plot_phases.py`, `plot_turnovers.py`, `plot_context.py`, `plot_places.py`, `plot_normal.py`, `plot_deviation.py`, `plot_confidence.py`, `plot_score.py` and `plot_lasting.py` also test the second match when it is in `data/raw/`.
+`plot_goalkeeper.py`, `plot_possession.py`, `plot_phases.py`, `plot_turnovers.py`, `plot_context.py`, `plot_places.py`, `plot_normal.py`, `plot_deviation.py`, `plot_confidence.py`, `plot_score.py` and `plot_lasting.py` also test the second match when it is in `data/raw/`. `plot_changes.py` takes any of the open matches.
