@@ -7,8 +7,9 @@
 Load the match and its events, check both, measure both teams in every frame,
 tell who has the ball and when the game is stopped, compare each team with and
 without the ball in open play, find its average places and who stands there,
-learn what is normal for it, how far from that it is through the match, how
-sure that is and whether it lasts, follow its shape in the seconds after the
+learn what is normal for it, compare its places with the earlier matches of the
+same club, tell how far from its normal it is through the match, how sure that
+is and whether it lasts, follow its shape in the seconds after the
 ball changes hands, count passes, shots and goals, and list what happens around
 the game (goals, substitutions, cards). The next steps (when exactly a change
 begins, report) will plug in here.
@@ -21,6 +22,7 @@ import pandas as pd
 from prometheus.confidence import LEVELS
 from prometheus.deviation import MINUTES, common_state, deviation, farthest, whole_halves
 from prometheus.display import called, mmss
+from prometheus.earlier import ANOTHER, earlier_matches, whole_match
 from prometheus.event_metrics import half_totals, pressing
 from prometheus.event_windows import around, average, change
 from prometheus.lasting import LASTS, WORDS, episodes, reasons_for
@@ -125,6 +127,21 @@ def normal_table(normals, phases, team, minutes):
             columns[f"{phase} P{period}"] = [f"{normal.average[metric]:.1f} +/- {around[metric]:.1f}"
                                              for metric in SUMMARY]
     return pd.DataFrame(columns, index=list(SUMMARY.values()))
+
+
+def print_earlier_matches(name, clubs, remembered):
+    """Print whether each club stands as in its matches before this one, if there are any. remembered: match_normals()"""
+    before = {team: earlier_matches(name, club, whole_match(remembered, team)) for team, club in clubs.items()}
+    if not any(map(len, before.values())):
+        return
+    print("\nDoes a team stand as in its earlier matches? How far its ten places without the ball are from there on "
+          f"average.\nWith {ANOTHER} m or more it is mostly another formation:")
+    for team, matches in before.items():
+        if len(matches):
+            print(f"  {team}, {clubs[team]}")
+        for one in matches.itertuples():
+            print(f"    {one.match}: " + (f"not measured yet, this does it: python main.py {one.match}"
+                                          if pd.isna(one.apart) else f"{one.apart:.1f} m, against {one.against}"))
 
 
 def farthest_moments(scores):
@@ -287,8 +304,9 @@ def main(name):
           "are within it:")
     for team in phases:
         print(normal_table(normals, phases, team, 5).rename_axis(columns=team).to_string())
-    save_normals(f"profiles/{name}.json", name, remembered)
+    save_normals(f"profiles/{name}.json", name, remembered, clubs)
     print(f"Saved for later matches of these teams: profiles/{name}.json")
+    print_earlier_matches(name, clubs, remembered)
 
     scores = {(team, phase): deviation(phases[team][phase], players, phase) for (team, phase), players in seen.items()}
     print(f"\nDoes a team still play as usual? Its last {MINUTES} minutes against its normal, once per minute. "

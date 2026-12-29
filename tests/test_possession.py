@@ -58,15 +58,15 @@ def test_a_lost_ball_changes_the_team_at_the_first_touch():
 
 
 def test_a_short_touch_is_not_enough():
-    touch = [0] * 12 + [5, 10] + [15] * 9 + [20, 25] + [30] * 12       # 9 frames at away_1: 0.36 s
-    keeps = [0] * 12 + [5, 10] + [15] * 10 + [20, 25] + [30] * 12      # 10 frames: 0.4 s
-    assert answers(touch) == "h" * 37
-    assert answers(keeps) == "h" * 14 + "a" * 12 + "h" * 12            # his pass goes to an opponent
+    touch = [0] * 12 + [5, 10] + [15] * 4 + [20, 25] + [30] * 12       # 4 frames at away_1: 0.16 s
+    keeps = [0] * 12 + [5, 10] + [15] * 5 + [20, 25] + [30] * 12       # 5 frames: 0.2 s
+    assert answers(touch) == "h" * 32
+    assert answers(keeps) == "h" * 14 + "a" * 7 + "h" * 12             # his pass goes to an opponent
 
 
 def test_seconds_count_not_frames():
-    # the same 10 frames at 50 frames per second are only 0.2 s
-    assert answers([0] * 25 + [5, 10] + [15] * 10 + [20, 25] + [30] * 25, fps=50) == "h" * 64
+    # the same 5 frames at 50 frames per second are only 0.1 s
+    assert answers([0] * 25 + [5, 10] + [15] * 5 + [20, 25] + [30] * 25, fps=50) == "h" * 59
 
 
 def test_a_ball_that_rolls_past_an_opponent_is_not_his():
@@ -130,7 +130,7 @@ def test_a_ball_that_nobody_goes_to_belongs_to_nobody():
     lies_there = [7] * 200  # 8 seconds
     after = "h" * 12 + "h" * 125 + "-" * 75  # 5 more seconds, then no answer
     assert answers([0] * 12 + lies_there) == after
-    assert answers([0] * 12 + lies_there + [15] * 5 + [7] * 5) == after + "-" * 10  # somebody walks past it
+    assert answers([0] * 12 + lies_there + [15] * 4 + [7] * 6) == after + "-" * 10  # somebody walks past it
     assert answers([0] * 12 + lies_there + [15] * 12) == after + "a" * 12           # somebody takes it
 
 
@@ -156,5 +156,5 @@ def test_a_live_match_gives_the_same_answers_a_moment_later():
     match = scene(ball)
     whole = team_in_possession(match)
     for now in range(12, len(ball) + 1, 7):
-        live = team_in_possession(match[match["frame"] <= now]).iloc[:-9]  # the last 0.36 s can still change
+        live = team_in_possession(match[match["frame"] <= now]).iloc[:-5]  # the last 0.2 s can still change
         pd.testing.assert_series_equal(live, whole.loc[live.index])

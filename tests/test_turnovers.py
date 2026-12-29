@@ -19,11 +19,11 @@ def real_turnovers(real_match, real_possession, real_state):
 
 
 def test_what_becomes_of_the_lost_balls(real_turnovers):
-    assert len(real_turnovers) == 130
+    assert len(real_turnovers) == 163
     soon = real_turnovers[real_turnovers["lasts"] <= 5].groupby(["lost_by", "then"]).size()
-    assert real_turnovers.groupby("lost_by").size().to_dict() == {"away": 60, "home": 70}
-    assert soon.to_dict() == {("away", "stopped"): 8, ("away", "won back"): 10,
-                              ("home", "stopped"): 13, ("home", "won back"): 18}
+    assert real_turnovers.groupby("lost_by").size().to_dict() == {"away": 80, "home": 83}
+    assert soon.to_dict() == {("away", "stopped"): 11, ("away", "won back"): 25,
+                              ("home", "stopped"): 14, ("home", "won back"): 31}
 
 
 def test_the_events_also_have_the_new_team_on_the_ball(real_turnovers, real_events):
@@ -31,7 +31,7 @@ def test_the_events_also_have_the_new_team_on_the_ball(real_turnovers, real_even
     agree = [((on_the_ball["team"] == ball.won_by)
               & on_the_ball["frame"].between(ball.frame - 25, ball.frame + 25 * ball.lasts)).any()
              for ball in real_turnovers.itertuples()]
-    assert sum(agree) == 125  # of 130
+    assert sum(agree) == 151  # of 163
 
 
 def test_a_team_closes_in_five_seconds_and_opens_in_ten(real_tables, real_turnovers):
@@ -41,10 +41,10 @@ def test_a_team_closes_in_five_seconds_and_opens_in_ten(real_tables, real_turnov
             balls = real_turnovers[real_turnovers[side] == team]
             follows = average(change(around(real_tables[team], balls, ["width"], 0, 10, balls["lasts"])))["width"]
             found[team, side] = follows.loc[[5.0, 10.0]].tolist()
-    assert found["home", "lost_by"] == pytest.approx([-5.8, -4.1], abs=0.05)
-    assert found["away", "lost_by"] == pytest.approx([-5.3, -4.4], abs=0.05)
-    assert found["home", "won_by"] == pytest.approx([6.3, 11.2], abs=0.05)
-    assert found["away", "won_by"] == pytest.approx([7.6, 13.5], abs=0.05)
+    assert found["home", "lost_by"] == pytest.approx([-5.54, -4.76], abs=0.006)
+    assert found["away", "lost_by"] == pytest.approx([-5.13, -4.59], abs=0.006)
+    assert found["home", "won_by"] == pytest.approx([6.55, 12.04], abs=0.006)
+    assert found["away", "won_by"] == pytest.approx([6.57, 11.96], abs=0.006)
 
 
 def test_event_windows_are_plain_pieces_of_the_table(real_tables, real_turnovers):

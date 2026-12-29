@@ -330,28 +330,30 @@ def test_the_noise_says_how_far_averages_are_apart():
 # ---------------------------------------------------------------- compare: 1 is the edge
 
 def test_the_places_stray_less_with_more_play_but_never_not_at_all():
-    assert usual_stray([1, 4, 5, 10], "with", 60, np.inf) == pytest.approx(np.hypot([2.6, 2.6, 3.6, 3.6], 1.5))
-    assert usual_stray([1, 4, 5, 10], "without", 240, np.inf) == pytest.approx(np.hypot([.75, .75, 1.35, 1.35], 1.5))
+    assert usual_stray([1, 4, 5, 10], "with", 60, np.inf) == pytest.approx(np.hypot([3.5, 3.5, 4.0, 4.0], 1.5))
+    assert usual_stray([1, 4, 5, 10], "without", 240, np.inf) == pytest.approx(np.hypot([.95, .95, 1.5, 1.5], 1.5))
     assert usual_stray([1, 10], "with", np.inf, np.inf).tolist() == [PLACE_FLOOR, PLACE_FLOOR]
 
 
 def test_the_edge_of_a_metric():
     # Two minutes against two minutes are as uncertain as one minute against a normal known for sure.
-    normal, now = a_normal(120, 40), a_normal(120, 40 - 0.5 * LIMIT * MINUTE_NOISE["with"]["width"])
+    noise = MINUTE_NOISE["with"]
+    normal, now = a_normal(120, 40), a_normal(120, 40 - 0.5 * LIMIT * noise["width"])
     distance = compare(now, normal, "with")
     assert distance["width"] == pytest.approx(-0.5)                  # a minus: less than normal
-    assert distance["ball_distance"] == pytest.approx(-0.5 * 3.8 / 0.44)
+    assert distance["ball_distance"] == pytest.approx(-0.5 * noise["width"] / noise["ball_distance"])
     assert distance["places"] == 0 and distance.index.tolist() == [*METRICS, "places"]
     assert compare(a_normal(480, now.average["width"]), a_normal(480, 40), "with")["width"] == pytest.approx(-1)
 
 
 def test_the_edge_of_the_places():
     normal, spots = a_normal(120, 40), SPOTS.copy()
-    spots[:4, 1] += PLACE_LIMIT * np.hypot(1.5, 1.5)                 # the back four and the others at their own edge
-    spots[4:, 1] += PLACE_LIMIT * np.hypot(2.7, 1.5)
+    back, others = usual_stray([1, 10], "without", 120, 120)
+    spots[:4, 1] += PLACE_LIMIT * back                               # the back four and the others at their own edge
+    spots[4:, 1] += PLACE_LIMIT * others
     now = learn(a_table([(120, 40)]), players(120, spots), known=normal)
     assert compare(now, normal, "without")["places"] == pytest.approx(1)
-    assert places_apart(now, normal).tolist() == pytest.approx([4.03] * 4 + [5.87] * 6, abs=0.005)
+    assert places_apart(now, normal).tolist() == pytest.approx([4.60] * 4 + [6.37] * 6, abs=0.005)
     now = learn(a_table([(120, 40)]), players(120, SPOTS + (spots - SPOTS) / 2), known=normal)
     assert compare(now, normal, "without")["places"] == pytest.approx(0.5)
 
@@ -378,8 +380,10 @@ def test_what_is_saved_comes_back(tmp_path):
     path = tmp_path / "profiles" / "match.json"                      # the folder is made on the way
     normal, never = a_normal(100, 41.23456), learn(a_table([(100, None)]), players(0))
     normal.unseen = 25
-    save_normals(path, "a match", {("home", "with", 1): normal, ("away", "without", 2): never})
-    back = load_normals(path)
+    names = {"home": "Fortuna Düsseldorf", "away": "1. FC Nürnberg"}
+    save_normals(path, "a match", {("home", "with", 1): normal, ("away", "without", 2): never}, names)
+    clubs, back = load_normals(path)
+    assert clubs == names and "Düsseldorf" in path.read_text(encoding="utf-8")   # also a person can read it
     assert list(back) == [("home", "with", 1), ("away", "without", 2)]
     assert (back["home", "with", 1].seconds, back["home", "with", 1].seen) == (100, 0.8)
     pd.testing.assert_series_equal(back["home", "with", 1].average, normal.average.round(3), check_names=False)
@@ -402,7 +406,8 @@ def test_the_file_is_plain_json(tmp_path):
     saved = json.loads(path.read_text(encoding="utf-8"), parse_constant=no_nan)
     assert saved["match"] == "a match" and saved["normals"][0]["period"] == 1
     assert set(saved["normals"][0]["average"].values()) == {None}
-    assert load_normals(path)["home", "with", 1].places["share"].isna().all()
+    clubs, normals = load_normals(path)
+    assert clubs == {} and normals["home", "with", 1].places["share"].isna().all()
 
 
 def test_a_file_of_another_version_is_refused(tmp_path):

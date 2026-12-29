@@ -41,7 +41,7 @@ WHERE = {  # where on the pitch the game is played: when both teams leave this n
     "Up the pitch": ["line_height", "centroid_x", "gk_depth", "ball_depth"],
     "To the left": ["centroid_y"],
 }
-HOW = {  # how a team plays there: when only one team leaves this normal, that team has changed something
+HOW = {  # how a team plays there. When one team changes something here, the other one often is not as usual, either
     "Size of the team": ["depth", "width", "stretch_index", "hull_area"],
     "Gaps between the lines": ["def_mid_gap", "mid_att_gap"],
     "Away from opponents and ball": ["line_opp_gap", "ball_distance"],

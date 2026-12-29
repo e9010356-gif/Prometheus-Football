@@ -56,20 +56,21 @@ def verdicts(scores):
 
 
 def test_the_verdict():
-    assert LASTS == 8
-    assert verdicts(a_match("T" * 8 + ".", "." * 9)) == [(1, 5, 12, 8, "lasting")]
-    assert verdicts(a_match("T" * 7 + ".", "." * 8)) == [(1, 5, 11, 7, "temporary")]
-    assert verdicts(a_match("T" * 7, "." * 7)) == [(1, 5, 11, 7, "open")]           # the half is over
-    assert verdicts(a_match("T" * 7 + "--", "." * 7 + "--")) == [(1, 5, 11, 7, "open")]
-    assert verdicts(a_match("TTTTTTT T.", "....... ..")) == [(1, 5, 11, 7, "open"), (2, 5, 5, 1, "temporary")]
-    assert verdicts(a_match(".TTTT.", ".TTTT.")) == [(1, 6, 9, 8, "lasting")]       # with and without the ball
+    assert LASTS == 9
+    enough, few = "T" * 9, "T" * 8
+    assert verdicts(a_match(enough + ".", "." * 10)) == [(1, 5, 13, 9, "lasting")]
+    assert verdicts(a_match(few + ".", "." * 9)) == [(1, 5, 12, 8, "temporary")]
+    assert verdicts(a_match(few, "." * 8)) == [(1, 5, 12, 8, "open")]               # the half is over
+    assert verdicts(a_match(few + "--", "." * 8 + "--")) == [(1, 5, 12, 8, "open")]
+    assert verdicts(a_match(few + " T.", "." * 8 + " ..")) == [(1, 5, 12, 8, "open"), (2, 5, 5, 1, "temporary")]
+    assert verdicts(a_match(".TTTTT.", ".TTTT..")) == [(1, 6, 10, 9, "lasting")]    # with and without the ball
     assert verdicts(a_match("...T. T....", "..... .....")) == [(1, 8, 8, 1, "temporary"), (2, 5, 5, 1, "temporary")]
     assert verdicts(a_match(".....", ".....")) == []
 
 
 def test_when_it_is_known():
     found = episodes(a_match("." + "T" * 10 + ".TT", "." * 14))
-    assert found["known"].iloc[0] / 60 == 13 and np.isnan(found["known"].iloc[1])  # the eighth point, not the last
+    assert found["known"].iloc[0] / 60 == 14 and np.isnan(found["known"].iloc[1])  # the ninth point, not the last
     assert found["end"].iloc[0] / 60 == 15
 
 

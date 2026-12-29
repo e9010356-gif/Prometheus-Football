@@ -4,9 +4,10 @@ DFL writes one XML element per event, and what happened stands inside of it: a c
 it, and a Play is a pass. Here that becomes two rows, a restart and a pass. This file translates the words once, and the
 rest of the system never has to know them.
 
-People write these events down while they watch the match. So an event comes one or two seconds after what really
-happened, and not always equally late. But the positions know better: a pass happens when the ball leaves the feet of
-this player. So the usual lateness of each half is taken away, and then every pass moves to the nearest such moment.
+People write these events down while they watch the match. So their time is a second or two off, and not always by the
+same amount. In the five open matches they come 0.8 to 2.0 s too early. But the positions know better: a pass happens
+when the ball leaves the feet of this player. So what is usual in each half is taken away (`lateness`, below zero when
+they are early), and then every pass moves to the nearest such moment.
 Tested with the Metrica matches, whose times are exact: when the written times are off by 1.8 s (as much as Bassek et
 al. found in this data), this brings 85% of the passes back to within 0.4 s of the truth. Without it, it is 18%.
 

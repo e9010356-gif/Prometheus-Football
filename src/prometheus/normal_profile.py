@@ -12,8 +12,8 @@ and without the ball: the average of every metric, and the ten places with whoev
      ends 5 minutes ago.
 
 And how far from the normal is far? No two attacks are the same, so an average strays even if nothing changes: the
-less play is behind it, the more. In the two sample matches all four teams stray by nearly the same amount
-(MINUTE_NOISE), so this is not learned in every match again.
+less play is behind it, the more. In one half this cannot be measured well, so all teams share one table
+(MINUTE_NOISE), made from seven matches (Day 27).
 
   learn()             the normal of one team in one phase, from any part of a match
   mix()               the normal of a half that has begun: its own play so far, and what is remembered
@@ -42,26 +42,28 @@ from prometheus.time_windows import between, frames_in
 START = 15         # minutes: with fewer the normal is less certain, and more make it no better
 REMEMBERED = 240   # seconds of play: with 180 to 300 the rest of the second half is known best
 RANGE = 2          # the normal range of a metric: this many usual distances. About 19 of 20 averages are within it
-VERSION = 2        # of the saved file: a new number when a metric gets another meaning, or when something is added
+VERSION = 3        # of the saved file: a new number when a metric gets another meaning, or when something is added
 
 # How far the average of one minute of play usually is from the normal (root mean square), measured by
-# minute_noise() in the two sample matches: typical values of all halves, which differ by about 15%. The first
-# START minutes of a half alone are too short for this: their values are 30% off, mostly too small, and give up
-# to twice as many false alarms (checks/plot_normal.py).
+# minute_noise() in all 28 halves of the two Metrica matches and the five Bundesliga matches (Day 27; before that only
+# in the Metrica matches). The attacks of the Bundesliga teams differ more from each other: the hull area with the ball
+# strays 1.7 times as far there, the width 1.3 times. A table for each source, or one that also learns from the match
+# itself, would know the rest of a half hardly better than this one table for all. The first START minutes of a half
+# alone are too short for this: their values are 30% off.
 MINUTE_NOISE = {
     "with": {
-        "line_height": 6.3, "line_opp_gap": 1.0, "def_mid_gap": 1.3, "mid_att_gap": 1.6, "depth": 2.0,
-        "width": 3.8, "stretch_index": 0.92, "hull_area": 104, "centroid_x": 6.3, "centroid_y": 2.6,
-        "gk_depth": 3.3, "ball_depth": 8.1, "ball_distance": 0.44},
+        "line_height": 6.2, "line_opp_gap": 1.1, "def_mid_gap": 1.6, "mid_att_gap": 1.7, "depth": 2.2,
+        "width": 4.6, "stretch_index": 1.26, "hull_area": 159, "centroid_x": 6.1, "centroid_y": 3.0,
+        "gk_depth": 3.5, "ball_depth": 8.8, "ball_distance": 0.53},
     "without": {
-        "line_height": 5.5, "line_opp_gap": 1.3, "def_mid_gap": 1.6, "mid_att_gap": 1.8, "depth": 3.3,
-        "width": 2.0, "stretch_index": 0.81, "hull_area": 88, "centroid_x": 6.2, "centroid_y": 2.6,
-        "gk_depth": 2.4, "ball_depth": 8.1, "ball_distance": 0.84},
+        "line_height": 5.3, "line_opp_gap": 1.3, "def_mid_gap": 1.6, "mid_att_gap": 1.6, "depth": 2.9,
+        "width": 2.3, "stretch_index": 0.87, "hull_area": 91, "centroid_x": 6.0, "centroid_y": 3.0,
+        "gk_depth": 2.7, "ball_depth": 8.8, "ball_distance": 1.27},
 }
 METRICS = list(MINUTE_NOISE["with"])
 # The same for one of the ten places, in meters: (the back four, everybody else). Defenders stand more still.
 # And with ever more play the distance does not go to zero: two halves of the same team are never quite the same map.
-PLACE_NOISE = {"with": (2.6, 3.6), "without": (1.5, 2.7)}
+PLACE_NOISE = {"with": (3.5, 4.0), "without": (1.9, 3.0)}
 PLACE_FLOOR = 1.5  # meters
 
 # The normal range is made for one metric. Whoever looks at 13 metrics and the places at the same time finds one of
@@ -289,8 +291,11 @@ def compare(now, normal, phase):
 
 # ---------------------------------------------------------------- the file
 
-def save_normals(path, match, normals):
-    """Write {(team, phase, period): Normal} to a JSON file. match: its name."""
+def save_normals(path, match, normals, clubs=None):
+    """Write {(team, phase, period): Normal} to a JSON file.
+
+    match: its name, clubs: {"home": name, "away": name}, so that the matches of a club can be found again (earlier.py)
+    """
     def plain(values, **options):
         """Only words and numbers. pandas rounds to a millimeter, and writes a missing value (NaN) as null."""
         return json.loads(values.to_json(double_precision=3, **options))
@@ -301,11 +306,12 @@ def save_normals(path, match, normals):
              for (team, phase, period), normal in normals.items()]
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path, "w", encoding="utf-8") as file:
-        json.dump({"version": VERSION, "match": match, "normals": saved}, file, indent=1)
+        json.dump({"version": VERSION, "match": match, "clubs": clubs or {}, "normals": saved}, file, indent=1,
+                  ensure_ascii=False)
 
 
 def load_normals(path):
-    """Read a file of save_normals(): {(team, phase, period): Normal}."""
+    """Read a file of save_normals(): the clubs, and {(team, phase, period): Normal}."""
     with open(path, encoding="utf-8") as file:
         saved = json.load(file)
     if saved["version"] != VERSION:
@@ -316,4 +322,4 @@ def load_normals(path):
         normals[one["team"], one["phase"], one["period"]] = Normal(
             one["seconds"], pd.Series(one["average"], dtype=float),
             places.astype({"ahead": float, "left": float, "share": float}), unseen=one["unseen"])
-    return normals
+    return saved["clubs"], normals

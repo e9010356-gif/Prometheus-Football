@@ -23,9 +23,9 @@ import pandas as pd
 from prometheus.deviation import HOW, WHERE, typical
 from prometheus.display import reason
 
-# In 1 of 41 shuffled matches, in which nothing can have changed, a change of a team seems to last. With 7 points it
-# would be 1 of 20, and with 9 real changes are known later (checks/plot_lasting.py).
-LASTS = 8  # points
+# In 1 of 36 shuffled matches, in which nothing can have changed, a change of a team seems to last. With 8 points it
+# would be 1 of 23, and with 10 real changes are known later (Day 27, seven matches; checks/plot_lasting.py).
+LASTS = 9  # points
 
 REASONS = {"team": [part for parts in HOW.values() for part in parts],
            "game": [part for parts in WHERE.values() for part in parts]}

@@ -164,18 +164,18 @@ def test_a_game_that_has_moved_is_grey(ax):
 
 
 def test_only_a_large_count_says_why(ax):
-    draw_count(ax, a_match("TTT.TTTT. TTTTT", "......... ....."), "home", 1)
+    draw_count(ax, a_match("TTTT.TTTTT. TTTTT", "........... ....."), "home", 1)
     label, = ax.texts                                                # and nothing about the other half
     assert label.get_text() == "with the ball: width 45.1 m, normally 40.0 m"
-    assert label.xy == (9 - 5, 4)                                    # over the count, from where its minutes begin
+    assert label.xy == (10 - 5, 5)                                   # over the count, from where its minutes begin
 
 
 def test_long_words_get_a_line_more_and_stay_inside(ax):
-    scores = a_match("." * 38 + "TTTT", "." * 42)
+    scores = a_match("." * 37 + "TTTTT", "." * 42)
     scores["home", "with"]["what"] = "ball_distance"
     draw_count(ax, scores, "home", 1)
     label, = ax.texts
-    assert label.get_text() == "with the ball: nearest player to the ball\n45.5 m, normally 40.0 m"
+    assert label.get_text() == "with the ball: nearest player to the ball\n45.4 m, normally 40.0 m"
     assert label.xy[0] < 50 and label.get_horizontalalignment() == "right"
 
 

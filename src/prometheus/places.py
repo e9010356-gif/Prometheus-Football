@@ -23,6 +23,7 @@ same places in 29 of 32 trials, and with the ball, when the players roam more, i
   find_places()     the places of a team; with parts (halves, before and after a goal) one map for each part
   average_places()  one row per place: where it is, and who stands there most
   places_moved()    how far every place is from where it was in another part
+  maps_apart()      the same for two maps that have nothing to do with each other: two matches, or two teams
   player_places()   one row per player: the place on which he stands most
   changed_places()  the players who stand on another place than in another part
 """
@@ -144,6 +145,19 @@ def places_moved(average, before, after):
     """How far every place has moved from one part to another, in meters. average: from average_places() with parts."""
     way = average.loc[after, FROM_CENTRE] - average.loc[before, FROM_CENTRE]
     return np.hypot(way["ahead"], way["left"])
+
+
+def maps_apart(one, other):
+    """How far the ten places of two maps are apart on average, in meters: of a team in two matches, or of two teams.
+
+    Their numbers mean nothing to each other. So every place goes with one place of the other map, in the way that fits
+    best. No answer (NaN) when one of them has fewer places, for example after a red card.
+    """
+    one, other = (places[FROM_CENTRE].dropna().to_numpy(dtype=float) for places in (one, other))
+    if len(one) != len(other) or not len(one):
+        return np.nan
+    goes_with, = give_players(one[None], other)
+    return np.hypot(*(one - other[goes_with]).T).mean()
 
 
 def player_places(stands, parts=()):

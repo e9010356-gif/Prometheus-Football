@@ -8,8 +8,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from prometheus.places import (average_places, changed_places, find_places, give_places, looks, places_moved,
-                               player_places)
+from prometheus.places import (average_places, changed_places, find_places, give_places, looks, maps_apart,
+                               places_moved, player_places)
 from prometheus.schema import COLUMNS
 
 FPS = 5
@@ -185,6 +185,25 @@ def test_a_place_that_moves_is_not_hidden():
     average = average_places(find_places(rows, part).assign(part=part), ["part"])
     assert places_moved(average, "before", "after").tolist() == [0, 0, 8, 8, 0, 0, 0, 0, 0, 0]
     assert places_moved(average, "before", "before").max() == 0
+
+
+def a_map(spots, numbers=None):
+    return pd.DataFrame(spots, columns=["ahead", "left"], index=numbers)
+
+
+def test_two_maps_are_compared_whatever_their_numbers_are():
+    wide = SPOTS + np.array([(0, 0)] * 2 + [(0, 8), (0, -8)] + [(0, 0)] * 6)
+    order = np.random.default_rng(3).permutation(10)
+    assert maps_apart(a_map(SPOTS), a_map(SPOTS[order])) == 0
+    assert maps_apart(a_map(wide), a_map(SPOTS[order], list("abcdefghij"))) == pytest.approx(2 * 8 / 10)
+    # All together have to fit best: the first place goes with the second one, although it is nearer to the first one.
+    assert maps_apart(a_map([(0, 0), (4, 0)]), a_map([(1, 0), (-9, 0)])) == pytest.approx((9 + 3) / 2)
+
+
+def test_maps_with_another_number_of_places_are_not_compared():
+    nine = SPOTS.copy()
+    nine[9] = np.nan
+    assert np.isnan(maps_apart(a_map(SPOTS), a_map(nine))) and np.isnan(maps_apart(a_map(nine[9:]), a_map(nine[9:])))
 
 
 def test_a_change_is_not_hidden_when_the_players_roam():

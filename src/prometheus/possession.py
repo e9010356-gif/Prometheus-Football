@@ -29,11 +29,15 @@ import pandas as pd
 from prometheus.schema import BALL
 from prometheus.time_windows import frames_in
 
-# The exact values matter little: with 1 to 2 m, 0.3 to 0.6 s and a touch of 1 to 6 m/s the rule is
-# right in 96 to 98% of the frames that can be checked, in both sample matches.
+# HOLD and TOUCH were chosen again on Day 27, with five Bundesliga matches: there the ball is really measured, and DFL
+# has written down in every frame who has it. Before (0.4 s, 3 m/s) first-time passes and headers were missed: the rule
+# agreed with DFL in 89.6% of the frames and found half of the balls that change hands. Now it is 92.2% and three
+# quarters, and in both Metrica matches 98.0% of the frames that can be checked are right (before: 97.0 and 97.7%).
+# Around these values little changes. But a camera that measures the ball half a meter wrong needs a longer time again
+# (checks/plot_possession.py).
 REACH = 1.5       # meters
-HOLD = 0.4        # seconds
-TOUCH = 3.0       # m/s: a touch changes the speed or the direction of the ball by at least this much
+HOLD = 0.2        # seconds
+TOUCH = 4.0       # m/s: a touch changes the speed or the direction of the ball by at least this much
 TOUCH_TIME = 0.2  # seconds before and after over which this change is measured
 MAX_GAP = 1.0     # seconds
 MAX_LOOSE = 5.0   # seconds

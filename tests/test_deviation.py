@@ -43,14 +43,14 @@ def test_a_team_that_never_changes():
 
 def test_a_metric_leaves_its_normal():
     table, rows = a_team([(1500, 40), (900, 40)])
-    table.loc[table["timestamp"] > 1500, "width"] = 43               # 3 m wider from 25:00 on
+    table.loc[table["timestamp"] > 1500, "width"] = 43.5             # 3.5 m wider from 25:00 on
     scores = deviation(table, rows, "without")
     usually = MINUTE_NOISE["without"]["width"] * np.sqrt(60 / 300 + 60 / 900)
     assert at(scores, 1, 25)["score"] == 0
-    assert at(scores, 1, 27)["width"] == pytest.approx(2 / 5 * 3 / usually / LIMIT)  # two of the five minutes
+    assert at(scores, 1, 27)["width"] == pytest.approx(2 / 5 * 3.5 / usually / LIMIT)  # two of the five minutes
     now = at(scores, 1, 30)
-    assert now["score"] == now["width"] == pytest.approx(3 / usually / LIMIT) and now["score"] > 0.9
-    assert now[["what", "now", "normal"]].tolist() == ["width", 43, 40]
+    assert now["score"] == now["width"] == pytest.approx(3.5 / usually / LIMIT) and now["score"] > 0.9
+    assert now[["what", "now", "normal"]].tolist() == ["width", 43.5, 40]
     assert at(scores, 1, 40)["score"] == now["score"]                # the normal does not get used to it
 
 
