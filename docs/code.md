@@ -99,6 +99,7 @@ In the sample match all 1,664 events with a position start exactly where the tra
 | `deviation.py` | The deviation score: how far the last minutes are from the normal at every moment, because of what and how sure that is, or why there is no decision; the times in which it stays beyond the edge, and whether the reason is where the game is played or how the team plays; what is different after half-time |
 | `earlier.py` | Does a team stand as in its earlier matches? Compares its ten places with those that were saved |
 | `lasting.py` | Does it last? Counts for each team how often it is not as usual, with the ball and without it, until a usual minute comes: a lasting change or a temporary one, and since when it is known |
+| `steps.py` | When did it change? Draws a line with steps through a series, as few of them as possible, and says how sure the moment of each one is. Not a part of `main.py` yet |
 | `shuffle.py` | Matches in which nothing changes, to count false alarms: the same spells with the ball in another order, or whole blocks of minutes of both teams |
 | `camera.py` | A match as a camera would see it that shows only a part of the pitch, to find out how much the system has to see |
 | `pitch.py`, `display.py` | The size of the pitch and its markings; a time, a shirt number, a metric and the reason for a score as text |
@@ -126,6 +127,7 @@ In the sample match all 1,664 events with a position start exactly where the tra
 | `plot_score.py` | The score through the whole match and what is behind it, how often and how long each team is beyond the edge, and whether both teams are when the game has moved. With a number, for example `100`, it also shuffles the match so many times and counts how often that happens by luck |
 | `plot_lasting.py` | Every time a team is not as usual and whether it lasts, the count of both teams through the whole match; with the name of a match, for example `J03WPY`, for that one. With a number, for example `40`, it also counts how often something seems to last in shuffled matches, and how soon a known change is found |
 | `plot_matches.py` | Fortuna Düsseldorf from match to match: its averages against those of its opponents, its ten places in five matches, and the largest change of a team at half-time |
+| `plot_steps.py` | The steps in made-up halves, in which the true moment is known: how often one is found, how far off it is, how often there is one although nothing changes, and whether the library `ruptures` finds the same. It needs no match |
 | `noise_floor.py` | How much every metric moves in normal play, over all moments and with and without the ball, for each window length |
 | `play_live.py` | Plays the recorded match as if it were live, second by second, and times it |
 

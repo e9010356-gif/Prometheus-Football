@@ -128,7 +128,7 @@ It is made to run during a match: played as if it were live, a recording gives t
 | V2 | phone camera, for lower leagues and academies | planned |
 | V3 | TV broadcast, wide shots only | planned |
 
-Done in V0: reading, sorting, measuring, comparing, the normal profile of each half with and without the ball, the deviation score through the match, what is behind it, how sure it is, whether it lasts, and how a team stands in its earlier matches. All limits are set with seven matches; two more Bundesliga matches stay closed until the last test before the release. Next: the exact beginning of a change, and slow changes (CUSUM, EWMA, `ruptures`) → evidence report.
+Done in V0: reading, sorting, measuring, comparing, the normal profile of each half with and without the ball, the deviation score through the match, what is behind it, how sure it is, whether it lasts, and how a team stands in its earlier matches. All limits are set with seven matches; two more Bundesliga matches stay closed until the last test before the release. Next: the exact beginning of a change ([the search for it](docs/how-it-works.md#when-did-it-change) is ready and tried on made-up halves), and slow changes (CUSUM, EWMA) → evidence report.
 
 ## Quick start
 

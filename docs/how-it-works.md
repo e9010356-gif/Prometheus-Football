@@ -12,6 +12,7 @@ From the positions of all players and the ball, 25 times per second, to numbers 
 - [One score: how far from normal](#one-score-how-far-from-normal)
 - [The score through the match](#the-score-through-the-match): has the game moved, or has the team changed?
 - [Does it last](#does-it-last)
+- [When did it change](#when-did-it-change)
 - [From match to match](#from-match-to-match)
 - [How sure is it](#how-sure-is-it)
 
@@ -207,10 +208,29 @@ The two kinds of reasons (see [above](#the-score-through-the-match)) have a coun
 - *Lasting* means that it is no coincidence. It does not promise that it goes on. A team that drops by 5 m and comes back after only five minutes still gets its 9 points in 24% of the matches. Then a usual minute ends it, and the end is written down.
 - Small changes are often missed: 3 m deeper is found in 35% of the matches within 17 minutes. And one player alone is hardly ever enough: a forward who drops 12 m into midfield is found in 13%.
 - It does not say when exactly the change began. The first point usually comes 3 to 5 minutes after a large change, and later after a small one.
-
 - A change at half-time is not its business. The second half learns its own normal in 15 minutes, so the count can only see the first of them. The comparison [after half-time](#one-score-how-far-from-normal) is made for that.
 
-The next steps are about the second and the third.
+The next steps are about the second and the third. The search for the moment has begun:
+
+## When did it change
+
+*This part is ready, but so far it has only been tried on made-up halves. `main.py` does not use it yet.*
+
+To find the moment of a change, `steps.py` looks back at the whole half. There is one value per minute, for example the width of a team, and through these values goes a line that stays level until it makes a step. Every step is a change. The line has to be near the values, and a minute with much play behind it pulls more than one with little. But every step has a price: with a step in every minute the line would meet all values and say nothing. So a step has to bring the line so much nearer that it is hardly luck. Of all lines the cheapest one is taken, distances and prices together. (In the literature this is called PELT, [Killick et al., 2012](https://doi.org/10.1080/01621459.2012.737745). The library [ruptures](https://github.com/deepcharles/ruptures) finds the same steps in all halves that were compared.)
+
+How good is that? Nobody knows the true moment in a real match. So 47 minutes were made up, again and again: a team has the ball for some seconds at a time, about as often and as long as in the sample matches, and every spell strays from its level by luck. The unit is the usual distance of [one minute of play](#what-is-normal-and-how-far-is-far), for example 2.3 m of width without the ball.
+
+![Six made-up halves: what is true, and which steps are found](images/day29_steps.png)
+*Each picture is the most typical one of 99 such halves. Dashed = what is true, orange = the line that is found, pale = where the step may also be.*
+
+- **One value per minute, not one per second.** Two seconds in a row are nearly the same picture. Who counts them as two proofs finds 17 steps in every half in which nothing changes. With one value per minute there is a step in 1 of 20 such halves.
+- **The moment comes with its doubt.** A step may also have been where the line would be nearly as good. When a step is large enough to be found most of the time, the true moment is among these in 19 of 20 halves or more.
+- **A small change has no exact moment.** A step of 4 (9.2 m of width) in the middle of a half is found every time, and in 9 of 10 halves to within a minute. Half of that is found in 86% of the halves, and its moment is typically one minute off, but one time in ten more than 7. That is not a weakness of the search: in some minutes of play there is no more to see.
+- **Several metrics together see more.** When four of them change at the same time, a step of 2 is found every time, and in 9 of 10 halves to within two minutes.
+- **A slow change is not a step.** The line then makes one somewhere in the middle, and that moment means nothing. For slow changes there has to be another rule.
+
+![How often a step is found and how far off its moment is, by its size](images/day29_how_exact.png)
+*One step after 25 of 47 minutes, 400 made-up halves for every dot. Left: how often it is found. Right: 9 of 10 moments are not farther off than this (only where the step is found in at least half of the halves).*
 
 ## From match to match
 
