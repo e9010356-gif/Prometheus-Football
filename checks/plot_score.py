@@ -13,7 +13,7 @@ Figure 2 (day25_reasons.png): what is behind the score. Has the game moved, or h
     python checks/plot_score.py 100
 
 also shuffles the match 100 times, so that nothing can have changed, and counts how often each team is beyond the edge
-then. That takes about 5 s for each of them.
+then. That takes about 1.5 s for each of them.
 """
 import sys
 

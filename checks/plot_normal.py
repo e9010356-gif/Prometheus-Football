@@ -25,7 +25,7 @@ from prometheus.metrica_events import EVENTS_PATH, load_events, second_sample
 from prometheus.normal_profile import (METRICS, MINUTE_NOISE, RANGE, START, learn, match_normals, minute_noise, mix,
                                        normal_over_time, usual_distance)
 from prometheus.phases import phase_tables, play_state
-from prometheus.places import ENOUGH, FROM_CENTRE, looks, settle
+from prometheus.places import ENOUGH, FROM_CENTRE, average_places, find_places, looks
 from prometheus.possession import team_in_possession
 from prometheus.schema import TEAMS, normalize_direction
 from prometheus.team_metrics import match_metrics
@@ -152,7 +152,7 @@ def later_places(rows, normal, period):
     for begin in np.arange(START, minute.max() - MINUTES / 2, MINUTES):  # the last one may be shorter
         part = half[(minute > begin) & (minute <= begin + MINUTES)]
         if part["frame"].nunique() >= ENOUGH:
-            found.append((begin, settle(part, normal.places)[0]))
+            found.append((begin, average_places(find_places(part, known=normal.places))))
     return found
 
 

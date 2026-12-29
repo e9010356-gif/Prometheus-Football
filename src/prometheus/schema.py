@@ -18,6 +18,8 @@ False: the system has to know how many players it does not see. A guess of
 where he is may stand in x and y, with a low confidence (confidence.py), but
 nothing is measured with it.
 """
+import numpy as np
+import pandas as pd
 
 COLUMNS = ["period", "frame", "timestamp", "team", "player_id", "is_goalkeeper",
            "x", "y", "confidence", "is_visible"]
@@ -31,7 +33,10 @@ def validate(df):
     if list(df.columns) != COLUMNS:
         raise ValueError(f"columns must be {COLUMNS}, got {list(df.columns)}")
 
-    if df.duplicated(["period", "frame", "player_id"]).any():
+    # The second half goes on counting the frames where the first one ends. So every object in every frame can have a
+    # number of its own, and when they are sorted the same number twice stands side by side.
+    player, names = pd.factorize(df["player_id"])
+    if (np.diff(np.sort(df["frame"].to_numpy() * len(names) + player)) == 0).any():
         raise ValueError("the same object appears twice in one frame")
 
     # A visible object must have a position. The other way round is allowed:

@@ -92,11 +92,10 @@ def crowd_at_goal(match):
 
     Who is out of view does not stand there: the camera follows the ball, so it looks at a crowd around it.
     """
-    outfield = match[(match["team"] != BALL) & ~match["is_goalkeeper"]]
+    outfield = match.loc[(match["team"] != BALL) & ~match["is_goalkeeper"], ["frame", "x", "y", "is_visible"]]
     here = outfield["is_visible"] & (outfield["y"].abs() < CROWD_Y)
-    left = (here & (outfield["x"] < -CROWD_X)).groupby(outfield["frame"]).mean()  # mean of True/False = share
-    right = (here & (outfield["x"] > CROWD_X)).groupby(outfield["frame"]).mean()
-    return np.maximum(left, right)
+    sides = pd.DataFrame({"left": here & (outfield["x"] < -CROWD_X), "right": here & (outfield["x"] > CROWD_X)})
+    return sides.groupby(outfield["frame"]).mean().max(axis=1)  # the mean of True and False is a share
 
 
 def play_state(match):

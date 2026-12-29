@@ -23,7 +23,7 @@ import numpy as np
 import pandas as pd
 
 from prometheus.schema import BALL
-from prometheus.shape import OWN_GOAL_X, outfield_rows
+from prometheus.shape import OWN_GOAL_X, by_frame
 
 LOOKS = 5000  # frames, spread evenly over the match: more of them do not change who stands at the back
 
@@ -35,8 +35,8 @@ def time_at_the_back(match):
     only who stands behind the others.
     """
     frames = np.sort(match["frame"].unique())
-    seen = match[match["x"].notna() & (match["team"] != BALL)]
-    seen = seen[seen["frame"].isin(frames[::max(1, len(frames) // LOOKS)])]
+    seen = match[match["frame"].isin(frames[::max(1, len(frames) // LOOKS)])]
+    seen = seen[seen["x"].notna() & (seen["team"] != BALL)]
     team, half = seen["team"], seen["period"]
     together = seen["x"].groupby([team, seen["frame"]], observed=True)
     left, right, centre = (together.transform(which) for which in ("min", "max", "mean"))
@@ -68,11 +68,8 @@ def find_goalkeepers(match):
 def goalkeeper_series(df, team):
     """Return a DataFrame indexed by frame with one team's goalkeeper metrics."""
     rows = df[(df["team"] == team) & df["is_visible"]]
-    by_frame = rows.groupby("frame")
-    out = pd.DataFrame({
-        "period": by_frame["period"].first(),
-        "timestamp": by_frame["timestamp"].first(),
-    })
+    order, begins, _ = by_frame(rows)
+    out = rows[["frame", "period", "timestamp"]].iloc[order[begins]].set_index("frame")
 
     # The goalkeeper: one row per frame, indexed by frame. Assigning a column
     # matches rows by frame, so frames without him become NaN (not filled in).
@@ -80,7 +77,7 @@ def goalkeeper_series(df, team):
     out["gk_goal_distance"] = np.hypot(keeper["x"] - OWN_GOAL_X, keeper["y"])
     out["gk_depth"] = keeper["x"] - OWN_GOAL_X
 
-    last_defender = deepest_rows(outfield_rows(df, team))
+    last_defender = deepest_rows(rows[~rows["is_goalkeeper"]])
     out["last_defender_depth"] = last_defender["x"] - OWN_GOAL_X
     out["gk_gap"] = out["last_defender_depth"] - out["gk_depth"]
     out["last_defender"] = last_defender["player_id"].astype(str)
@@ -92,5 +89,6 @@ def deepest_rows(players):
 
     Two goalkeepers can be there for a moment, when one comes on for the other. Then the one nearer to the goal counts.
     """
-    # idxmin per frame returns the index label of the row with the smallest x.
-    return players.loc[players.groupby("frame")["x"].idxmin()].set_index("frame")
+    players = players[["frame", "player_id", "x", "y"]].reset_index(drop=True)
+    # idxmin per frame returns the index label of the row with the smallest x, here its number.
+    return players.iloc[players.groupby("frame")["x"].idxmin()].set_index("frame")

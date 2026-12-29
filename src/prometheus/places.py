@@ -64,37 +64,74 @@ def looks(view, table, team):
     return rows.assign(ahead=from_centre["x"], left=from_centre["y"]).reset_index(drop=True)
 
 
-def give_players(looks, spots):
-    """The spot of every player in every look. looks: look x player x 2, spots: spot x 2, both in meters.
+# ---------------------------------------------------------------- arrays: this part is asked thousands of times
+#
+#   looks    look x player x 2: ahead and left of every player in every look, in meters
+#   players  look x player: who that is, as a number for his name
+#   spots    place x 2: ahead and left of every place
+#   stands   look x player: on which spot he stands, 0 is the first one
+
+def spots_of(places):
+    """Where the places of a table are."""
+    return np.column_stack([places[side].to_numpy(dtype=float) for side in FROM_CENTRE])
+
+
+def in_arrays(rows):
+    """The rows of looks() as arrays: looks, players, and the names behind their numbers."""
+    per_look = (rows["frame"] == rows["frame"].iloc[0]).sum() if len(rows) else 1
+    players, names = pd.factorize(rows["player_id"], sort=True)
+    return spots_of(rows).reshape(-1, per_look, 2), players.reshape(-1, per_look), names.to_numpy()
+
+
+def give_spots(looks, spots):
+    """The spot of every player in every look.
 
     In every look each spot gets one player, so that all squared distances together are as small as possible
     (scipy finds that).
     """
-    squared = ((looks[:, :, None] - spots) ** 2).sum(axis=3)  # look, player, spot
-    return np.array([linear_sum_assignment(look)[1] for look in squared], dtype=int).reshape(-1, len(spots))
+    ahead, left = (looks[:, :, None, side] - spots[:, side] for side in (0, 1))  # look, player, spot
+    return np.array([linear_sum_assignment(look)[1] for look in ahead ** 2 + left ** 2],
+                    dtype=int).reshape(-1, len(spots))
 
+
+def settle(looks, spots):
+    """Give spots, move every spot to the average of its players, and repeat until nothing changes: spots, stands."""
+    before = None
+    for _ in range(MAX_ROUNDS):
+        stands = give_spots(looks, spots)
+        if np.array_equal(stands, before):
+            break
+        spots, before = np.column_stack([np.bincount(stands.ravel(), looks[:, :, side].ravel()) / len(looks)
+                                         for side in (0, 1)]), stands
+    return spots, stands
+
+
+def find_spots(looks, players, known=None):
+    """The places of a team in these looks: spots, stands.
+
+    known: spots to begin with, they keep their order. When there are none, or not as many as players (after a red
+           card), the places are found anew, from the deepest to the highest.
+    """
+    if known is not None and len(known) == looks.shape[1] and not np.isnan(known).any():
+        return settle(looks, known)
+    # The first map: the averages of the names that are there most of the time.
+    there = np.bincount(players.ravel())
+    names = np.argsort(-there, kind="stable")[:looks.shape[1]]
+    start = np.column_stack([np.bincount(players.ravel(), looks[:, :, side].ravel()) for side in (0, 1)])
+    spots, stands = settle(looks, start[names] / there[names, None])
+    order = np.argsort(spots[:, 0], kind="stable")
+    return spots[order], np.argsort(order)[stands]
+
+
+# ---------------------------------------------------------------- tables
 
 def give_places(rows, places):
     """The number of the place on which every player stands, one per row of looks().
 
     places: one row per place with ahead and left, its index is the number.
     """
-    who = give_players(rows[FROM_CENTRE].to_numpy().reshape(-1, len(places), 2), places[FROM_CENTRE].to_numpy())
-    return pd.Series(places.index.to_numpy()[who.ravel()], index=rows.index, name="place")
-
-
-def settle(rows, places):
-    """Give places, move every place to the average of its players, and repeat until nothing changes."""
-    looks = rows[FROM_CENTRE].to_numpy().reshape(-1, len(places), 2)
-    spots, before = places[FROM_CENTRE].to_numpy(dtype=float), None
-    for _ in range(MAX_ROUNDS):
-        who = give_players(looks, spots)
-        if np.array_equal(who, before):
-            break
-        # In every look each spot has one player: put them in the order of the spots, then average over the looks.
-        spots, before = np.take_along_axis(looks, who.argsort(axis=1)[:, :, None], axis=1).mean(axis=0), who
-    place = pd.Series(places.index.to_numpy()[who.ravel()], index=rows.index, name="place")
-    return pd.DataFrame(spots, index=places.index, columns=FROM_CENTRE).rename_axis("place"), place
+    stands = give_spots(spots_of(rows).reshape(-1, len(places), 2), spots_of(places))
+    return pd.Series(places.index.to_numpy()[stands.ravel()], index=rows.index, name="place")
 
 
 def find_places(rows, parts=None, known=None):
@@ -110,20 +147,13 @@ def find_places(rows, parts=None, known=None):
     """
     if rows.empty:
         return rows.assign(place=pd.Series(dtype="int64"))
-    players = (rows["frame"] == rows["frame"].iloc[0]).sum()
-    if known is not None and len(known.dropna(subset=FROM_CENTRE)) == players:
-        places, place = settle(rows, known)
-    else:
-        # The first map: the averages of the names that are there most of the time.
-        names = rows["player_id"].value_counts().sort_index().sort_values(ascending=False, kind="stable")
-        start = rows.groupby("player_id")[FROM_CENTRE].mean().loc[names.index[:players]]
-        places, place = settle(rows, start.reset_index(drop=True))
-        order = places["ahead"].rank(method="first").astype(int)
-        places, place = places.set_axis(order).sort_index(), place.map(order)
-
+    looks, players, _ = in_arrays(rows)
+    spots, stands = find_spots(looks, players, None if known is None else spots_of(known))
     if parts is not None:
-        place = pd.concat([settle(part, places)[1] for _, part in rows.groupby(np.asarray(parts))]).sort_index()
-    return rows.assign(place=place)
+        part_of = np.asarray(parts)[::len(spots)]  # all rows of a look are in the same part
+        for part in np.unique(part_of):
+            stands[part_of == part] = settle(looks[part_of == part], spots)[1]
+    return rows.assign(place=stands.ravel() + 1)
 
 
 def average_places(stands, parts=()):
@@ -153,10 +183,10 @@ def maps_apart(one, other):
     Their numbers mean nothing to each other. So every place goes with one place of the other map, in the way that fits
     best. No answer (NaN) when one of them has fewer places, for example after a red card.
     """
-    one, other = (places[FROM_CENTRE].dropna().to_numpy(dtype=float) for places in (one, other))
+    one, other = (spots_of(places.dropna(subset=FROM_CENTRE)) for places in (one, other))
     if len(one) != len(other) or not len(one):
         return np.nan
-    goes_with, = give_players(one[None], other)
+    goes_with, = give_spots(one[None], other)
     return np.hypot(*(one - other[goes_with]).T).mean()
 
 

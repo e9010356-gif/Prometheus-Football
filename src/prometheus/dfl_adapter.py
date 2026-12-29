@@ -205,8 +205,8 @@ def load_match(path):
     - The ball has a row in every frame. It is only visible while the game is on.
     """
     recording = unpack(path)
-    parts = []
-    for one in sorted(recording.paths, key=lambda one: [*TEAMS, BALL].index(one.team)):
+    paths, parts = sorted(recording.paths, key=lambda one: [*TEAMS, BALL].index(one.team)), []
+    for number, one in enumerate(paths):
         begin, count = one.frames[0], one.frames[-1] - one.frames[0] + 1
         if one.team == BALL:
             begin, count = recording.begins[one.period], recording.lengths[one.period]
@@ -216,10 +216,12 @@ def load_match(path):
         frame = np.arange(begin, begin + count)
         parts.append(pd.DataFrame({
             "period": one.period, "frame": frame, "timestamp": (frame - recording.begins[one.period] + 1) / FPS,
-            "team": one.team, "player_id": one.player_id, "is_goalkeeper": one.is_goalkeeper,
+            "number": number, "is_goalkeeper": one.is_goalkeeper,
             "x": x, "y": y, "confidence": (~np.isnan(x)).astype(float), "is_visible": visible}))
     long = pd.concat(parts, ignore_index=True)
-    long["team"], long["player_id"] = long["team"].astype("category"), long["player_id"].astype("category")
+    # A few names repeat millions of times: they are stored as categories, small numbers and one list of names.
+    long["team"] = pd.Categorical([one.team for one in paths])[long["number"]]
+    long["player_id"] = pd.Categorical([one.player_id for one in paths])[long["number"]]
     long = mark_guesses(long, (0.01 * recording.scale[0], 0.01 * recording.scale[1]), STRAIGHT)
     return long.sort_values("frame", kind="stable")[COLUMNS].reset_index(drop=True)
 

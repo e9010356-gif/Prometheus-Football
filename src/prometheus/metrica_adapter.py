@@ -1,4 +1,5 @@
 """Metrica Sports files -> the common data format (schema.py), in meters."""
+import numpy as np
 import pandas as pd
 
 from prometheus.confidence import mark_guesses
@@ -75,19 +76,6 @@ def filter_time(df, period, start_s, end_s):
     return df[mask]
 
 
-def _object_rows(df, team, name, player_id):
-    """All frames of one object (a player or the ball) as common-schema rows."""
-    return pd.DataFrame({
-        "period": df["Period"],
-        "frame": df["Frame"],
-        "timestamp": df["Period Time [s]"],
-        "team": team,
-        "player_id": player_id,
-        "x": df[name + "_x"],
-        "y": df[name + "_y"],
-    })
-
-
 def to_common_schema(home, away):
     """Turn the wide home and away tables into the common schema (one row per object per frame).
 
@@ -100,31 +88,35 @@ def to_common_schema(home, away):
       of view. mark_guesses() finds them; after a long gap he is not visible.
     - Metrica does not tell who the goalkeepers are: they are found by where they stand.
     """
-    parts = []
-    for team, df in (("home", home), ("away", away)):
-        for col in df.columns:
-            if col.startswith("Player") and col.endswith("_x"):
-                name = col[:-2]  # "Player7_x" -> "Player7"
-                rows = _object_rows(df, team, name, name)
-                parts.append(rows[rows["x"].notna() & rows["y"].notna()])  # off the pitch -> no row
-    parts.append(_object_rows(home, BALL, "Ball", BALL))  # the ball keeps every frame
+    if not home["Frame"].equals(away["Frame"]):
+        raise ValueError("the two files do not have the same frames: they are not from the same match")
+    # Everybody and the ball side by side: one row per frame, one column per object.
+    objects = [(team, table, column[:-2]) for team, table in (("home", home), ("away", away))  # Player7_x -> Player7
+               for column in table.columns if column.startswith("Player") and column.endswith("_x")]
+    objects.append((BALL, home, "Ball"))
+    x, y = (np.column_stack([table[name + side] for _, table, name in objects]) for side in ("_x", "_y"))
+    there = ~np.isnan(x) & ~np.isnan(y)
+    rows = there.copy()   # off the pitch -> no row
+    rows[:, -1] = True    # but the ball keeps every frame
 
-    long = pd.concat(parts, ignore_index=True)
-
-    # A few names repeat millions of times: store them as categories
-    # (small integer codes + one lookup table, like an enum in C++).
-    long["team"] = long["team"].astype("category")
-    long["player_id"] = long["player_id"].astype("category")
-
-    long["is_visible"] = long["x"].notna() & long["y"].notna()
-    long["confidence"] = long["is_visible"].astype(float)
+    # Time order, like a live stream: all objects of frame 1, then frame 2, ... Inside a frame: home, away, ball.
+    frame, number = np.nonzero(rows)
+    long = pd.DataFrame({
+        "period": home["Period"].to_numpy()[frame],
+        "frame": home["Frame"].to_numpy()[frame],
+        "timestamp": home["Period Time [s]"].to_numpy()[frame],
+        # A few names repeat millions of times: store them as categories
+        # (small integer codes + one lookup table, like an enum in C++).
+        "team": pd.Categorical([team for team, _, _ in objects])[number],
+        "player_id": pd.Categorical([*(name for _, _, name in objects[:-1]), BALL])[number],
+        "x": x[rows],
+        "y": y[rows],
+        "confidence": there[rows].astype(float),
+        "is_visible": there[rows],
+    })
     long = mark_guesses(long, ROUNDING)
     long["is_goalkeeper"] = find_goalkeepers(long)
-
-    # Time order, like a live stream: all objects of frame 1, then frame 2, ...
-    # 'stable' keeps the order inside a frame: home players, away players, ball.
-    long = long.sort_values("frame", kind="stable")
-    return long[COLUMNS].reset_index(drop=True)
+    return long[COLUMNS]
 
 
 def load_match(home_path, away_path):

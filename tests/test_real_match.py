@@ -16,7 +16,7 @@ from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_tracking
 from prometheus.normal_profile import (LIMIT, METRICS, MINUTE_NOISE, RANGE, compare, learn, load_normals,
                                        minute_noise, normal_over_time, places_apart, save_normals, usual_distance)
 from prometheus.phases import balls_won, play_state
-from prometheus.places import FROM_CENTRE, average_places, find_places, places_moved, player_places, settle
+from prometheus.places import FROM_CENTRE, average_places, find_places, places_moved, player_places
 from prometheus.possession import team_in_possession
 from prometheus.schema import BALL, attack_direction, turn, validate, validate_events
 from prometheus.shuffle import shuffled
@@ -475,7 +475,7 @@ def test_the_places_leave_the_normal_when_the_away_team_changes(real_looks, real
             minute = rows["timestamp"] / 60
             part = rows[(rows["period"] == 1) & (minute > begin) & (minute <= begin + 5)]
             if part["frame"].nunique() >= 60:
-                way = settle(part, normal)[0][FROM_CENTRE] - normal[FROM_CENTRE]
+                way = average_places(find_places(part, known=normal))[FROM_CENTRE] - normal[FROM_CENTRE]
                 away[begin] = np.hypot(way["ahead"], way["left"]).mean()
         assert max(away, key=away.get) == 40 and away[40] == pytest.approx(expected, abs=0.05)
         assert max(value for begin, value in away.items() if begin != 40) < 0.7 * expected

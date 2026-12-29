@@ -28,7 +28,7 @@ from prometheus.metrica_adapter import AWAY_PATH, HOME_PATH, load_match
 from prometheus.metrica_events import second_sample
 from prometheus.phases import phase_tables, play_state
 from prometheus.pitch import HALF_LENGTH, HALF_WIDTH
-from prometheus.places import FROM_CENTRE, average_places, find_places, looks, places_moved, settle
+from prometheus.places import FROM_CENTRE, average_places, find_places, looks, places_moved
 from prometheus.possession import team_in_possession
 from prometheus.schema import BALL, TEAMS, normalize_direction
 from prometheus.team_metrics import match_metrics
@@ -78,7 +78,7 @@ def from_other_starts(rows, stands):
     result = []
     for frame in frames[len(frames) // (2 * STARTS)::len(frames) // STARTS][:STARTS]:
         start = rows.loc[rows["frame"] == frame, FROM_CENTRE].reset_index(drop=True)
-        result.append(apart(found, settle(rows, start)[0]).max())
+        result.append(apart(found, average_places(find_places(rows, known=start))).max())
     return np.array(result)
 
 

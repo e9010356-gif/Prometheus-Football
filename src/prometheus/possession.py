@@ -48,9 +48,9 @@ TEAM_NAMES = {HOME: "home", AWAY: "away"}
 
 def nearest_distance(match, team):
     """Distance from the ball to the team's nearest player in every frame (the goalkeeper counts too)."""
-    seen = match[match["is_visible"]]
-    ball = seen[seen["team"] == BALL].set_index("frame")
-    players = seen[seen["team"] == team]
+    ball, players = (match.loc[(match["team"] == whose) & match["is_visible"], ["frame", "x", "y"]]
+                     for whose in (BALL, team))
+    ball = ball.set_index("frame")
     dx = players["x"] - players["frame"].map(ball["x"])  # every player row gets the ball of its own frame
     dy = players["y"] - players["frame"].map(ball["y"])
     return np.hypot(dx, dy).groupby(players["frame"]).min()

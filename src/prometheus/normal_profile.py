@@ -15,6 +15,7 @@ And how far from the normal is far? No two attacks are the same, so an average s
 less play is behind it, the more. In one half this cannot be measured well, so all teams share one table
 (MINUTE_NOISE), made from seven matches (Day 27).
 
+  Play                what a team does in one phase, ready to be averaged over any minutes of it (Day 28)
   learn()             the normal of one team in one phase, from any part of a match
   mix()               the normal of a half that has begun: its own play so far, and what is remembered
   normal_of_half()    both for the first minutes of a half; it also sees what has changed at half-time
@@ -35,9 +36,9 @@ import numpy as np
 import pandas as pd
 
 from prometheus.confidence import ENOUGH_SEEN
-from prometheus.places import ENOUGH, FROM_CENTRE, average_places, find_places
+from prometheus.places import ENOUGH, FROM_CENTRE, find_spots, in_arrays, spots_of
 from prometheus.shape import BACK_LINE
-from prometheus.time_windows import between, frames_in
+from prometheus.time_windows import frames_in, milliseconds, rows_until
 
 START = 15         # minutes: with fewer the normal is less certain, and more make it no better
 REMEMBERED = 240   # seconds of play: with 180 to 300 the rest of the second half is known best
@@ -89,6 +90,62 @@ class Normal:
         return self.seconds / (self.seconds + self.unseen) if self.seconds else 0.0
 
 
+def so_far(values):
+    """The sum of every column up to each row. The first row is 0: nothing yet."""
+    sums = np.zeros((len(values) + 1, values.shape[1]))
+    np.cumsum(values, axis=0, out=sums[1:])
+    return sums
+
+
+class Play:
+    """What a team does in one phase, in one half or another part of a match, ready to be asked many times (Day 28).
+
+    The average of the last five minutes, and a minute later again of the last five: nearly the same frames would be
+    added up again and again. So all sums from the first frame on are made once. The sum of some minutes is then the
+    difference between two of them.
+    """
+
+    def __init__(self, table, rows=None):
+        """table: the metric table of one phase. Its empty frames (NaN) do not count.
+        rows:  the players in the same part, from looks(). Without them only the metrics are known, not the places."""
+        self.per_second = frames_in(table, 1 / 60) if len(table) > 1 else np.inf
+        self.minutes = table["timestamp"].iloc[-1] / 60 if len(table) else 0  # how far this part goes
+        table = table.loc[table["missing"].notna(), ["timestamp", *METRICS, "n_players"]]  # every frame of the phase
+        self.clock, values = milliseconds(table), table.to_numpy(dtype=float)[:, 1:]
+        known = ~np.isnan(values)
+        self.total, self.count = so_far(np.where(known, values, 0)), so_far(known)  # frame x metric, and n_players
+        self.looks = None
+        if rows is not None:
+            self.looks, self.players, self.names = in_arrays(rows)
+            self.looked = milliseconds(rows)[::self.looks.shape[1]]  # the clock of every look
+
+    def learn(self, begin=-np.inf, end=np.inf, known=None, places=True):
+        """What learn() says about the time after minute `begin` and up to minute `end`. places=False: without them."""
+        first, last = rows_until(self.clock, [begin, end])
+        total, count = self.total[last] - self.total[first], self.count[last] - self.count[first]
+        frames, seen = last - first, count[-1]  # of this phase, and those with enough players in view
+        with np.errstate(invalid="ignore"):     # 0 / 0: nothing has been played
+            average = np.where(count >= ENOUGH_SEEN * frames, total / count, np.nan)[:-1]
+        return Normal(seen / self.per_second, pd.Series(average, index=METRICS),
+                      self.places(begin, end, known) if places and self.looks is not None else None,
+                      unseen=(frames - seen) / self.per_second)
+
+    def places(self, begin, end, known):
+        """The ten places in these minutes, and who stands there most. With fewer than ENOUGH looks: no answer."""
+        first, last = rows_until(self.looked, [begin, end])
+        looks, players = self.looks[first:last], self.players[first:last]
+        numbers = pd.RangeIndex(1, looks.shape[1] + 1 if len(looks) else 1, name="place")
+        if len(looks) < ENOUGH:
+            return pd.DataFrame(np.nan, index=numbers, columns=OF_A_PLACE)
+        begin_with = None if known is None or known.places is None else spots_of(known.places)
+        spots, stands = find_spots(looks, players, begin_with)
+        # In how many looks does every player stand on every place?
+        table = len(spots), len(self.names)
+        there = np.bincount((stands * table[1] + players).ravel(), minlength=table[0] * table[1]).reshape(table)
+        return pd.DataFrame({"ahead": spots[:, 0], "left": spots[:, 1], "player_id": self.names[there.argmax(axis=1)],
+                             "share": there.max(axis=1) / len(looks)}, index=numbers)
+
+
 def learn(table, rows=None, known=None):
     """The normal in one part of a match, for example in the first START minutes of a half.
 
@@ -99,14 +156,7 @@ def learn(table, rows=None, known=None):
     A metric that is missing in more than half of the play has no average. A camera that follows the ball, for
     example, only sees the goalkeeper when the ball is near him, and he is not always that deep.
     """
-    places = None
-    if rows is not None:
-        stands = find_places(rows, known=None if known is None else known.places)
-        places = average_places(stands)[OF_A_PLACE]
-    per_second = frames_in(table, 1 / 60) if len(table) > 1 else np.inf
-    counts, play = table["n_players"].count(), table["missing"].count()  # frames in view, and all frames of the phase
-    average = table[METRICS].mean().where(table[METRICS].count() >= ENOUGH_SEEN * play)
-    return Normal(counts / per_second, average, places, unseen=(play - counts) / per_second)
+    return Play(table, rows).learn(known=known)
 
 
 def own_share(seconds, before):
@@ -124,32 +174,30 @@ def mix(before, own, changed=()):
     """
     share = own_share(own.seconds, before)
     average = (share * own.average + (1 - share) * before.average).fillna(own.average).fillna(before.average)
-    anew = [metric for metric in METRICS if metric in changed]
-    average[anew] = own.average[anew]
-    if own.places is None or own.places["share"].isna().all():
+    average = average.where([metric not in changed for metric in METRICS], own.average)
+    places = own.places
+    if places is None or places["share"].isna().all():
         places = before.places
-    else:
-        places = own.places.copy()
-        # After a red card there are fewer places, and place 3 is not the same one any more.
-        same_places = before.places is not None and places.index.equals(before.places.dropna().index)
-        if same_places and "places" not in changed:
-            places[FROM_CENTRE] = share * places[FROM_CENTRE] + (1 - share) * before.places[FROM_CENTRE]
+    # After a red card there are fewer places, and place 3 is not the same one any more.
+    elif "places" not in changed and before.places is not None and places.index.equals(before.places.dropna().index):
+        both = share * spots_of(places) + (1 - share) * spots_of(before.places)
+        places = places.assign(**dict(zip(FROM_CENTRE, both.T)))
     # What begins anew is less certain. To be on the safe side the whole normal counts as if it all began anew.
     remembered = 0 if len(changed) else min(before.seconds, REMEMBERED)
     unseen = own.unseen + (remembered / before.seen - remembered if remembered else 0)
     return Normal(own.seconds + remembered, average, places, tuple(changed), unseen)
 
 
-def normal_of_half(half, rows, before, phase, until=START):
+def normal_of_half(play, before, phase, until=START):
     """The normal of a half as it is known after minute `until`, at most START: after that it stays as it is.
 
-    half, rows: the metric table and the players (looks) of this half
-    before:     the Normal that is remembered, or None
+    play:   the Play of this half
+    before: the Normal that is remembered, or None
     """
-    own = learn(between(half, 0, until), between(rows, 0, until), before)
+    own = play.learn(0, until, before)
     if before is None:
         return own
-    if until < START or half["timestamp"].iloc[-1] < 60 * START:  # not yet, or the match is still going on
+    if until < START or play.minutes < START:  # not yet, or the match is still going on
         return mix(before, own)
     # Now the half knows itself. What is too far from the half before was changed at half-time: forget that.
     distance = compare(own, before, phase).abs()
@@ -168,9 +216,9 @@ def match_normals(phases, seen):
     for (team, phase), players in seen.items():
         before = None
         for period, half in phases[team][phase].groupby("period"):
-            rows = players[players["period"] == period]
-            counts[team, phase, period] = normal_of_half(half, rows, before, phase)
-            before = remembered[team, phase, period] = learn(half, rows, before)
+            play = Play(half, players[players["period"] == period])
+            counts[team, phase, period] = normal_of_half(play, before, phase)
+            before = remembered[team, phase, period] = play.learn(known=before)
     return counts, remembered
 
 
@@ -186,26 +234,20 @@ def normal_over_time(table, minutes, before=None):
     """
     halves = []
     for _, half in table.groupby("period"):
-        # How many frames of this half belong to the normal by now? Whole milliseconds, as in window_means().
-        clock = (1000 * half["timestamp"]).round().to_numpy()
-        frames = np.searchsorted(clock, np.minimum(clock - 60_000 * minutes, 60_000 * START), side="right")
-
-        def so_far(values):
-            """The sum of the values in these frames, at every moment (0 before the first one)."""
-            return np.vstack([np.zeros(values.shape[1]), values.cumsum(axis=0)])[frames]
-
-        values = half[METRICS]
+        # How many frames of the phase belong to the normal by now?
+        play = Play(half)
+        frames = rows_until(play.clock, np.minimum(milliseconds(half) / 60_000 - minutes, START))
         with np.errstate(invalid="ignore"):  # 0 / 0: nothing known yet
-            average = so_far(values.fillna(0).to_numpy()) / so_far(values.notna().to_numpy())
+            average = play.total[frames, :-1] / play.count[frames, :-1]
         normal = pd.DataFrame(average, index=half.index, columns=METRICS)
-        seconds = so_far(half[["n_players"]].notna().to_numpy())[:, 0] / frames_in(table, 1 / 60)
+        seconds = play.count[frames, -1] / play.per_second
         if before is not None:
             share = own_share(seconds, before)[:, None]
             both = share * normal + (1 - share) * before.average[METRICS].to_numpy()
             normal, seconds = both.fillna(normal).fillna(before.average), seconds + min(before.seconds, REMEMBERED)
         normal["seconds"] = seconds
         halves.append(normal.where(normal["seconds"] >= ENOUGH))
-        before = learn(half)
+        before = play.learn()
     return pd.concat(halves)
 
 
@@ -229,7 +271,7 @@ def usual_distance(phase, seconds, learned_from):
     """
     longer = uncertainty(seconds, learned_from)
     if np.ndim(longer) == 0:
-        return longer * pd.Series(MINUTE_NOISE[phase])
+        return pd.Series(MINUTE_NOISE[phase]) * longer
     return pd.DataFrame({metric: noise * longer for metric, noise in MINUTE_NOISE[phase].items()})
 
 
@@ -255,12 +297,10 @@ def places_apart(now, normal):
 
     Empty when one of the two does not know its places, or when they are not the same ones: after a red card.
     """
-    if now.places is None or normal.places is None:
+    if now.places is None or normal.places is None or not now.places.index.equals(normal.places.index):
         return pd.Series(dtype=float)
-    one, other = (known.places[FROM_CENTRE].dropna().astype(float) for known in (now, normal))
-    if not one.index.equals(other.index):
-        return pd.Series(dtype=float)
-    return np.hypot(one["ahead"] - other["ahead"], one["left"] - other["left"])
+    way = spots_of(now.places) - spots_of(normal.places)
+    return pd.Series(np.hypot(*way.T), index=now.places.index).dropna()
 
 
 def usual_stray(places, phase, seconds, learned_from):
@@ -284,9 +324,9 @@ def compare(now, normal, phase):
     """
     distance = (now.average - normal.average) / usual_distance(phase, now.seconds, normal.seconds) / LIMIT
     far = places_apart(now, normal)
-    usually = usual_stray(far.index, phase, now.seconds, normal.seconds)
-    distance["places"] = np.sqrt(((far / usually) ** 2).mean()) / PLACE_LIMIT
-    return distance
+    strays = far.to_numpy() / usual_stray(far.index, phase, now.seconds, normal.seconds)
+    places = np.sqrt((strays ** 2).mean()) / PLACE_LIMIT if len(far) else np.nan
+    return pd.Series([*distance.to_numpy(), places], index=[*METRICS, "places"])
 
 
 # ---------------------------------------------------------------- the file

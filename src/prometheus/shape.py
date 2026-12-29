@@ -24,14 +24,13 @@ both halves and for both teams:
                  in that frame, not by name, so position swaps are fine.
 """
 import numpy as np
-import pandas as pd
 
 from prometheus.pitch import HALF_LENGTH
 
-COLLINEAR_EPS = 1e-9  # m^2: a cross product this small counts as "on one line" (rounding noise)
 OWN_GOAL_X = -HALF_LENGTH  # own goal line in the team's own view (normalize_direction)
 BACK_LINE = 4         # the 4 deepest outfield players form the back line
 FRONT_LINE = 2        # the 2 most advanced form the attack; everybody in between is midfield
+PIECE = 4096          # frames that are measured in one go: so many fit into the fast part of the memory
 
 
 def outfield_rows(df, team):
@@ -39,124 +38,97 @@ def outfield_rows(df, team):
     return df[(df["team"] == team) & ~df["is_goalkeeper"] & df["is_visible"]]
 
 
-def frame_arrays(players):
-    """Players as a grid: one row per frame (in frame order), one column per player slot.
+def by_frame(rows):
+    """How the rows are spread over the frames: order, begins, count.
 
-    Returns xs, ys with shape (frames, slots); NaN where a frame has fewer players.
+    order:  the rows sorted by frame (in a match they are in that order already)
+    begins: where every frame begins in that order, count: how many rows it has
     """
-    frame_no, row = np.unique(players["frame"].to_numpy(), return_inverse=True)
-    slot = players.groupby("frame").cumcount().to_numpy()  # 0, 1, 2, ... inside each frame
-    n_slots = slot.max() + 1 if len(slot) else 0
-    xs = np.full((len(frame_no), n_slots), np.nan)
-    ys = np.full((len(frame_no), n_slots), np.nan)
-    xs[row, slot] = players["x"].to_numpy()
-    ys[row, slot] = players["y"].to_numpy()
-    return xs, ys
+    frames = rows["frame"].to_numpy()
+    order = np.argsort(frames, kind="stable")
+    begins = np.flatnonzero(np.diff(frames[order], prepend=-1))  # no frame has the number -1
+    return order, begins, np.diff(begins, append=len(frames))
+
+
+def frame_arrays(players):
+    """Players as a grid: one column per frame (in frame order), one row per player slot.
+
+    Returns xs, ys with shape (slots, frames), NaN where a frame has fewer players, and the first row of every frame.
+    """
+    order, begins, count = by_frame(players)
+    slots = np.arange(count.max(initial=1))[:, None]
+    place = np.where(slots < count, begins + slots, len(order))  # an empty slot points behind the last row: NaN
+    xs, ys = (np.append(players[side].to_numpy()[order], np.nan)[place] for side in ("x", "y"))
+    return xs, ys, order[begins]
 
 
 def hull_areas(xs, ys):
-    """Convex hull area of every frame at once (gift wrapping, vectorized over frames).
+    """Area of the convex hull around the players, for every frame at once.
 
-    Start at the leftmost player, who is always a corner of the hull. From each
-    corner, the next corner is the player who leaves everybody else on the left.
-    Walking around like this (counter-clockwise) until we are back at the start,
-    the shoelace formula adds up the area edge by edge. Each numpy line does the
-    same step for every frame at once, so Python loops slots x slots times
-    (11 x 11), not once per frame.
+    xs, ys: shape (slots, frames), the players of every frame from the deepest to the most advanced one; empty slots
+            (NaN) come last.
+
+    Put a rubber band around the players. How far is it from its lower to its upper side at the place of each player?
+    The upper side is as high as the highest line between any two others that passes him there, or as high as he is
+    himself. Between two players in a row the band is a trapezoid, and all of them together are the hull.
     """
-    if xs.size == 0:
-        return np.full(len(xs), np.nan)
-    n_frames, n_slots = xs.shape
-    rows = np.arange(n_frames)
-    n_points = (~np.isnan(xs)).sum(axis=1)
-
-    # Start: smallest x (smallest y among equal x) -> always a corner of the hull.
-    x_min = np.where(np.isnan(xs), np.inf, xs).min(axis=1)
-    start = np.where(xs == x_min[:, None], ys, np.inf).argmin(axis=1)
-    sx, sy = xs[rows, start], ys[rows, start]
-
-    current = start.copy()
-    twice_area = np.zeros(n_frames)
-    done = n_points < 3                     # fewer than 3 players: nothing to measure
-    for _ in range(n_slots):                # a hull has at most n_slots corners
-        cx, cy = xs[rows, current], ys[rows, current]
-        best = current.copy()               # no candidate yet (a zero-length edge)
-        bx, by = cx.copy(), cy.copy()
-        for r in range(n_slots):            # try every player as the next corner
-            rx, ry = xs[:, r], ys[:, r]
-            # Cross product: > 0 r is left of the edge current -> best, < 0 right, 0 same line.
-            cross = (bx - cx) * (ry - cy) - (by - cy) * (rx - cx)
-            farther = (rx - cx) ** 2 + (ry - cy) ** 2 > (bx - cx) ** 2 + (by - cy) ** 2
-            # r on the right: the edge would leave r outside, so r is better.
-            # On the same line: the farther one is better. Empty slots (NaN) -> False.
-            better = (cross < -COLLINEAR_EPS) | ((np.abs(cross) <= COLLINEAR_EPS) & farther)
-            best = np.where(better, r, best)
-            bx = np.where(better, rx, bx)
-            by = np.where(better, ry, by)
-        twice_area += np.where(done, 0.0, cx * by - bx * cy)  # shoelace term of this edge
-        current = np.where(done, current, best)
-        done = done | ((bx == sx) & (by == sy))  # back at the start position: closed
-        if done.all():
-            break
-
-    area = np.abs(twice_area) / 2
-    area[(n_points < 3) | ~done] = np.nan  # not closed (should not happen): no forced answer
-    return area
+    top, bottom = ys.copy(), ys.copy()
+    with np.errstate(divide="ignore", invalid="ignore"):  # two players side by side: no line, and nobody in between
+        for i in range(len(xs) - 2):
+            run = xs[i + 1:] - xs[i]
+            slope = (ys[i + 1:] - ys[i]) / run
+            for between in range(1, len(run)):  # the line from player i to another one, with so many between them
+                line, passed = ys[i] + slope[between] * run[:between], slice(i + 1, i + 1 + between)
+                top[passed], bottom[passed] = np.fmax(top[passed], line), np.fmin(bottom[passed], line)
+    height = top - bottom
+    area = np.nansum(np.diff(xs, axis=0) * (height[1:] + height[:-1]) / 2, axis=0)
+    return np.where((~np.isnan(xs)).sum(axis=0) < 3, np.nan, area)
 
 
 def line_metrics(xs):
     """Back line height and the gaps between the three lines, for every frame at once.
 
-    xs: x values with shape (frames, slots), NaN where a slot is empty.
-    Returns line_height, def_mid_gap, mid_att_gap (NaN when a frame has too
-    few players for three lines).
+    xs: as in hull_areas(). Returns line_height, def_mid_gap, mid_att_gap (NaN when a frame has too few players for
+    three lines).
     """
-    xs = np.sort(xs, axis=1)                  # deepest player first; empty slots (NaN) go last
-    n = (~np.isnan(xs)).sum(axis=1)[:, None]  # players in each frame, as a column
-    rank = np.arange(xs.shape[1])             # 0 = deepest, 1 = next, ...
-    back = (rank < BACK_LINE) & (rank < n)
-    front = (rank >= n - FRONT_LINE) & (rank < n)
-    mid = (rank >= BACK_LINE) & (rank < n - FRONT_LINE)
+    there = ~np.isnan(xs)
+    n = there.sum(axis=0)
+    rank = np.arange(len(xs))[:, None]  # 0 = deepest, 1 = next, ...
+    back = there & (rank < BACK_LINE)
+    front = there & (rank >= n - FRONT_LINE)
 
-    def line_x(mask):
+    def line_x(line):
         """Average x of the players in one line, per frame."""
-        return np.where(mask, xs, 0.0).sum(axis=1) / np.maximum(mask.sum(axis=1), 1)
+        return np.where(line, xs, 0).sum(axis=0) / np.maximum(line.sum(axis=0), 1)
 
-    back_x, mid_x, front_x = line_x(back), line_x(mid), line_x(front)
-    too_few = n[:, 0] < BACK_LINE + FRONT_LINE + 1  # no midfield left
-    line_height = np.where(too_few, np.nan, back_x - OWN_GOAL_X)
-    def_mid_gap = np.where(too_few, np.nan, mid_x - back_x)
-    mid_att_gap = np.where(too_few, np.nan, front_x - mid_x)
-    return line_height, def_mid_gap, mid_att_gap
+    back_x, mid_x, front_x = line_x(back), line_x(there & ~back & ~front), line_x(front)
+    three = np.where(n > BACK_LINE + FRONT_LINE, 1, np.nan)  # with fewer players there is no midfield left
+    return three * (back_x - OWN_GOAL_X), three * (mid_x - back_x), three * (front_x - mid_x)
+
+
+def measure(xs, ys):
+    """Every metric of some frames: {name: one value per frame}. xs, ys: from frame_arrays()."""
+    order = np.argsort(xs, axis=0)  # the deepest player first; empty slots (NaN) go last
+    xs, ys = np.take_along_axis(xs, order, axis=0), np.take_along_axis(ys, order, axis=0)
+    n = (~np.isnan(xs)).sum(axis=0)
+    xs, ys = xs[:n.max(initial=1)], ys[:n.max(initial=1)]  # without the slots that nobody needs here
+    centre_x, centre_y = np.nansum(xs, axis=0) / n, np.nansum(ys, axis=0) / n
+    line_height, def_mid_gap, mid_att_gap = line_metrics(xs)
+    return {"n_players": n,
+            "depth": np.fmax.reduce(xs) - xs[0],
+            "width": np.fmax.reduce(ys) - np.fmin.reduce(ys),
+            "centroid_x": centre_x,
+            "centroid_y": centre_y,
+            "stretch_index": np.nansum(np.hypot(xs - centre_x, ys - centre_y), axis=0) / n,
+            "hull_area": hull_areas(xs, ys),
+            "line_height": line_height, "def_mid_gap": def_mid_gap, "mid_att_gap": mid_att_gap}
 
 
 def shape_series(df, team):
     """Return a DataFrame indexed by frame with the team's shape metrics."""
     players = outfield_rows(df, team)
-    by_frame = players.groupby("frame")
-
-    out = pd.DataFrame({
-        "period": by_frame["period"].first(),
-        "timestamp": by_frame["timestamp"].first(),
-        "n_players": by_frame.size(),
-        "depth": by_frame["x"].max() - by_frame["x"].min(),
-        "width": by_frame["y"].max() - by_frame["y"].min(),
-        "centroid_x": by_frame["x"].mean(),
-        "centroid_y": by_frame["y"].mean(),
-    })
-
-    # Stretch index: every row gets the centre of its own frame (transform),
-    # then the distance of each player to it is averaged per frame.
-    cx = by_frame["x"].transform("mean")
-    cy = by_frame["y"].transform("mean")
-    distance = np.hypot(players["x"] - cx, players["y"] - cy)
-    out["stretch_index"] = distance.groupby(players["frame"]).mean()
-
-    # Hull area of all frames in one go; the grid rows are in the same frame order as out.
-    xs, ys = frame_arrays(players)
-    out["hull_area"] = hull_areas(xs, ys)
-
-    # Lines (Day 11): back line height and the gaps between the lines.
-    out["line_height"], out["def_mid_gap"], out["mid_att_gap"] = line_metrics(xs)
-
-    return out
+    xs, ys, first = frame_arrays(players)
+    pieces = [measure(xs[:, begin:begin + PIECE], ys[:, begin:begin + PIECE])
+              for begin in range(0, max(len(first), 1), PIECE)]
+    out = players[["frame", "period", "timestamp"]].iloc[first].set_index("frame")
+    return out.assign(**{name: np.concatenate([piece[name] for piece in pieces]) for name in pieces[0]})

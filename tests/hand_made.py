@@ -20,24 +20,26 @@ def a_table(*halves, fps=FPS):
 
     None instead of a value: the other phase, or the game is stopped. A function: the value at every second.
     """
-    rows = []
-    for period, parts in enumerate(halves, start=1):
-        frame = 0
-        for seconds, value in parts:
-            for _ in range(round(seconds * fps)):
-                frame += 1
-                now = value(frame / fps) if callable(value) else value
-                rows.append((period, frame / fps, *((np.nan,) * 3 if now is None else (10, 0, now))))
-    table = pd.DataFrame(rows, columns=["period", "timestamp", "n_players", "missing", "value"], dtype=float,
-                         index=range(1, len(rows) + 1))
-    return table.drop(columns="value").assign(**{metric: table["value"] for metric in METRICS})
+    parts = [(period, round(seconds * fps), value) for period, half in enumerate(halves, start=1)
+             for seconds, value in half]
+    frames = [count for _, count, _ in parts]
+    period = np.repeat([float(period) for period, _, _ in parts], frames)
+    clock = np.concatenate([np.arange(1, (period == half).sum() + 1) for half in np.unique(period)]) / fps
+    plays = np.repeat([value is not None for _, _, value in parts], frames)
+    values = np.concatenate([[value(second) for second in seconds] if callable(value) else
+                             np.full(len(seconds), np.nan if value is None else value, dtype=float)
+                             for (_, _, value), seconds in zip(parts, np.split(clock, np.cumsum(frames)[:-1]))])
+    return pd.DataFrame({"period": period, "timestamp": clock, "n_players": np.where(plays, 10, np.nan),
+                         "missing": np.where(plays, 0, np.nan)} | dict.fromkeys(METRICS, values),
+                        index=range(1, len(clock) + 1))
 
 
 def players(seconds, spots=SPOTS, names=NAMES, period=1, begin=0):
     """The rows of looks() for a team that does not move: player number i of the names stands on spot i."""
-    return pd.DataFrame([(period, 100_000 * period + begin + second, begin + second, name, *spot, *spot)
-                         for second in range(1, seconds + 1) for name, spot in zip(names, spots)],
-                        columns=["period", "frame", "timestamp", "player_id", "x", "y", "ahead", "left"])
+    second, number = np.repeat(np.arange(1, seconds + 1), len(names)), np.tile(np.arange(len(names)), seconds)
+    x, y = np.array(spots, dtype=float)[number].T
+    return pd.DataFrame({"period": period, "frame": 100_000 * period + begin + second, "timestamp": begin + second,
+                         "player_id": np.array(names, dtype=object)[number], "x": x, "y": y, "ahead": x, "left": y})
 
 
 def a_team(*halves):

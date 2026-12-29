@@ -72,6 +72,18 @@ def test_a_position_that_nobody_measured_is_marked(tmp_path):
     assert (match.loc[match["player_id"] == "Player11", "confidence"] == 1).all()
 
 
+def test_two_files_of_different_matches_are_refused(tmp_path):
+    (tmp_path / "home.csv").write_text(HOME)
+    (tmp_path / "away.csv").write_text(AWAY.replace("2,3,0.12", "2,4,0.12"))
+    with pytest.raises(ValueError, match="not from the same match"):
+        load_match(tmp_path / "home.csv", tmp_path / "away.csv")
+
+
+def test_the_rows_are_in_time_order_and_in_a_frame_home_comes_first(match):
+    assert match["frame"].is_monotonic_increasing and match.index.tolist() == list(range(len(match)))
+    assert match.loc[match["frame"] == 1, "player_id"].tolist() == ["Player11", "Player1", "Player25", "Player15", BALL]
+
+
 def test_a_space_in_a_name_does_not_make_another_player(tmp_path):
     # In the second sample match the header says "Player 26".
     (tmp_path / "home.csv").write_text(HOME.replace("Player12", "Player 12"))

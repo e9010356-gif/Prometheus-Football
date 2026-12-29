@@ -17,8 +17,9 @@ def test_a_visible_player_without_a_position_is_refused(tiny_match):
         validate(tiny_match)
 
 
-def test_the_same_player_twice_in_a_frame_is_refused(tiny_match):
-    tiny_match.loc[2, "player_id"] = tiny_match.loc[1, "player_id"]
+@pytest.mark.parametrize("other", [2, 15])  # side by side in the table, or far apart
+def test_the_same_player_twice_in_a_frame_is_refused(tiny_match, other):
+    tiny_match.loc[other, "player_id"] = tiny_match.loc[1, "player_id"]
     with pytest.raises(ValueError, match="twice"):
         validate(tiny_match)
 

@@ -104,6 +104,13 @@ def test_with_two_players_out_of_view_the_team_has_no_shape(tiny_match):
     assert np.isnan(away["line_opp_gap"]) and away["width"] == 30 and away.drop("line_opp_gap").notna().all()
 
 
+def test_the_order_of_the_rows_does_not_matter(tiny_match):
+    whole, mixed = match_metrics(tiny_match), match_metrics(tiny_match.sample(frac=1, random_state=4))
+    for team, table in whole.items():  # only who is called the last defender: here four of them are equally deep
+        pd.testing.assert_frame_equal(mixed[team].sort_index().drop(columns="last_defender"),
+                                      table.drop(columns="last_defender"))
+
+
 def test_a_team_that_is_not_in_the_picture_still_has_its_frames(tiny_match):
     gone = (tiny_match["team"] == "away") & ~tiny_match["is_goalkeeper"]
     tiny_match.loc[gone, "is_visible"] = False
@@ -156,12 +163,27 @@ def test_too_few_players_give_no_answer(tiny_match):
 
 
 def test_players_on_one_line_have_no_area():
-    assert hull_areas(np.array([[0.0, 10.0, 20.0]]), np.array([[0.0, 5.0, 10.0]]))[0] == 0
+    assert hull_areas(np.array([[0.0], [10.0], [20.0]]), np.array([[0.0], [5.0], [10.0]]))[0] == 0
+
+
+def test_hull_area_when_many_players_are_side_by_side():
+    # On a grid of 1 m many of them stand on one line or in the same place. The band around them, checked on paper:
+    # a square of 2 x 2 with somebody in the middle, a triangle with two of them on its sides, a line across the pitch,
+    # and only two places.
+    square, triangle = ([0, 0, 1, 2, 2], [0, 2, 1, 2, 0]), ([0, 1, 2, 2, 2], [0, 0, 0, 3, 1])
+    across, together = ([1, 1, 1, 1, 1], [4, 0, 2, 1, 3]), ([5, 5, 5, 6, 6], [1, 1, 1, 0, 0])
+    xs, ys = np.array([square, triangle, across, together], dtype=float).transpose(1, 2, 0)
+    assert hull_areas(xs, ys).tolist() == [4, 3, 0, 0]
+
+
+def test_empty_slots_are_no_players():
+    xs = np.array([[0, 0], [10, 10], [10, np.nan]])
+    assert hull_areas(xs, np.array([[0, 0], [0, 0], [10, np.nan]])).tolist() == pytest.approx([50, np.nan], nan_ok=True)
 
 
 def test_hull_area_is_the_same_as_scipy():
     from scipy.spatial import ConvexHull
     rng = np.random.default_rng(3)
-    xs, ys = rng.uniform(-50, 50, (200, 10)), rng.uniform(-34, 34, (200, 10))
-    scipy_areas = [ConvexHull(np.column_stack(frame)).volume for frame in zip(xs, ys)]  # 2D: volume = area
+    xs, ys = np.sort(rng.uniform(-50, 50, (10, 200)), axis=0), rng.uniform(-34, 34, (10, 200))
+    scipy_areas = [ConvexHull(np.column_stack(frame)).volume for frame in zip(xs.T, ys.T)]  # 2D: volume = area
     assert np.allclose(hull_areas(xs, ys), scipy_areas)

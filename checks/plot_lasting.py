@@ -16,8 +16,8 @@ answer:
     was chosen. A stricter test shuffles whole minutes of both teams, so that waves of pressure stay in one piece.
   - then one team begins to play in another way, at a known minute. How often is that found, and how soon?
 
-Figure 2 (day26_known_changes.png): how soon a known change is called lasting. With 40 this takes about a quarter of
-an hour for every match.
+Figure 2 (day26_known_changes.png): how soon a known change is called lasting. With 40 this takes about six minutes for
+every match.
 """
 import sys
 

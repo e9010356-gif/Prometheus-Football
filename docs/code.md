@@ -131,6 +131,16 @@ In the sample match all 1,664 events with a position start exactly where the tra
 
 `first_days/` keeps the scripts of the first week, written on the original wide Metrica table. `first_days/metrics.py` still serves as an independent check of the goalkeeper metrics.
 
+## Speed
+
+A whole match takes about 6 seconds, from the files to the report: one to read it, one to measure both teams in all 145,000 frames, and nearly two for a single question that comes up half a million times: who of the ten players stands on which of the ten places? Three habits keep it that fast.
+
+- *No loop over frames.* All frames are measured at once, or some thousands at a time.
+- *Nothing is added up twice.* The last five minutes and the last five minutes one minute later share most of their frames. So the sums from the beginning of a half are made once, and every average is the difference between two of them (`Play` in `normal_profile.py`).
+- *Only the columns that are needed.* The positions have three million rows, and every copy of them takes time.
+
+A faster way has to give the same answers. When the engine was rewritten for this (Day 28), all of them were compared with the old ones: both Metrica matches, with a red card, seen by a camera, still going on, and shuffled. Of 322 million values none differed by more than a rounding error.
+
 ## Checking
 
 `tests/` holds the automatic tests: small hand-made examples whose answers can be worked out on paper, one match of Metrica and one of the Bundesliga (skipped when the data is not downloaded). Every script in `checks/` draws or prints a comparison with something that does not know about the rule it checks: the event data, or a second calculation.

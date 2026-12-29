@@ -41,13 +41,14 @@ def match_metrics(match, direction=None):
     clock = match[match["team"] == BALL].set_index("frame")[["period", "timestamp"]]  # a row in every frame
     hidden = match[(match["team"] != BALL) & ~match["is_goalkeeper"] & ~match["is_visible"]]
     tables = {}
-    for team in TEAMS:  # in every view this team attacks to the right
-        view = turn(match, direction[team]) if direction else normalize_direction(match, team)
+    for team in TEAMS:
+        view = match[((match["team"] == team) | (match["team"] == BALL)) & match["is_visible"]]  # nobody else is needed
+        view = turn(view, direction[team]) if direction else normalize_direction(view, team)  # it attacks to the right
         # join() puts the columns side by side, matched by frame.
         tables[team] = clock.join([series(view, team).drop(columns=list(clock))
                                    for series in (shape_series, goalkeeper_series)])
-        ball = view[(view["team"] == BALL) & view["is_visible"]].set_index("frame")
-        tables[team]["ball_depth"] = ball["x"] - OWN_GOAL_X
+        tables[team]["ball_depth"] = view[view["team"] == BALL].set_index("frame")["x"] - OWN_GOAL_X
+        tables[team]["ball_distance"] = nearest_distance(view, team)  # a frame without the ball stays empty
         missing = hidden[hidden["team"] == team].groupby("frame").size()
         tables[team]["missing"] = missing.reindex(clock.index, fill_value=0)
 
@@ -56,7 +57,6 @@ def match_metrics(match, direction=None):
         # at x is at -x for this team. Then measure it from this team's own goal line.
         opponents_centre = -tables[OPPONENT[team]]["centroid_x"] - OWN_GOAL_X
         table["line_opp_gap"] = opponents_centre - table["line_height"]
-        table["ball_distance"] = nearest_distance(match, team)  # a frame without the ball stays empty
 
     enough = {team: table["missing"] <= MISSING for team, table in tables.items()}
     for team, table in tables.items():

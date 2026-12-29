@@ -30,9 +30,9 @@ import numpy as np
 import pandas as pd
 
 from prometheus.confidence import ENOUGH_SEEN, TOO_OLD, level
-from prometheus.normal_profile import METRICS, START, compare, learn, normal_of_half, places_apart
+from prometheus.normal_profile import METRICS, START, Play, compare, learn, normal_of_half, places_apart
 from prometheus.places import ENOUGH
-from prometheus.time_windows import PHASE_COVERAGE, between
+from prometheus.time_windows import PHASE_COVERAGE, milliseconds, rows_until
 
 MINUTES = 5   # the average that is judged
 EVERY = 1     # minutes from one moment to the next
@@ -61,17 +61,19 @@ def moments(table, rows, phase, minutes=MINUTES, every=EVERY, before=None):
     now and normal are both a Normal, for compare(). normal is None in the first half until START minutes have
     taught it and are not judged themselves any more. It only looks back: a live match gives the same.
     """
+    play = None
     for period, half in table.groupby("period"):
-        players = rows[rows["period"] == period]
+        if play is not None:
+            before = play.learn(known=before)  # the whole half before this one
+        play = Play(half, rows[rows["period"] == period])
         learned = normal = None
-        for minute in np.arange(minutes, half["timestamp"].iloc[-1] / 60 + 1e-9, every):
+        at = np.arange(minutes, play.minutes + 1e-9, every)
+        for minute, frame in zip(at, half.index[rows_until(milliseconds(half), at) - 1]):
             until = min(minute - minutes, START)
             if until != learned and (before is not None or until == START):
-                learned, normal = until, normal_of_half(half, players, before, phase, until)
-            last = between(half, minute - minutes, minute)
-            now = learn(last, None if normal is None else between(players, minute - minutes, minute), normal)
-            yield last.index[-1], period, minute, now, normal
-        before = learn(half, players, before)
+                learned, normal = until, normal_of_half(play, before, phase, until)
+            now = play.learn(minute - minutes, minute, normal, places=normal is not None)
+            yield frame, period, minute, now, normal
 
 
 def farthest(distance):
@@ -79,8 +81,11 @@ def farthest(distance):
 
     With no answer for any of them: (NaN, None).
     """
-    known = distance.abs().dropna()
-    return (known.max(), known.idxmax()) if len(known) else (np.nan, None)
+    far = distance.abs().to_numpy(dtype=float)
+    if np.isnan(far).all():
+        return np.nan, None
+    most = np.nanargmax(far)
+    return far[most], distance.index[most]
 
 
 def deviation(table, rows, phase, minutes=MINUTES, every=EVERY, before=None):

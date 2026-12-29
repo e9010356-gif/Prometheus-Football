@@ -37,18 +37,26 @@ def frames_in(table, minutes):
     return round(minutes * 60 / seconds_per_frame)
 
 
+def milliseconds(rows):
+    """The clock in whole milliseconds, so that the edges of a window are exact (0.1 + 0.2 != 0.3 with floats)."""
+    return (1000 * rows["timestamp"]).round().to_numpy()
+
+
+def rows_until(clock, minutes):
+    """How many rows there are up to these minutes. clock: from milliseconds(), of one half."""
+    return np.searchsorted(clock, np.round(60_000 * np.asarray(minutes)), side="right")
+
+
 def between(rows, begin, end):
     """The rows of one half after minute `begin` and up to minute `end`. rows: in time order, with a timestamp."""
-    clock = (1000 * rows["timestamp"]).round().to_numpy()  # whole milliseconds, so that the edges are exact
-    first, last = np.searchsorted(clock, np.round([60_000 * begin, 60_000 * end]), side="right")
+    first, last = rows_until(milliseconds(rows), [begin, end])
     return rows.iloc[first:last]
 
 
 def windows(table, columns, minutes, needed):
     """The last `minutes` at every frame, one half after the other: its frames, and its windows (pandas rolling)."""
     for _, half in table.groupby("period"):  # each half on its own: no window crosses half-time
-        # Whole milliseconds, so that window edges are exact (0.1 + 0.2 != 0.3 with floats).
-        clock = pd.to_timedelta((half["timestamp"] * 1000).round(), unit="ms")
+        clock = pd.to_timedelta(milliseconds(half), unit="ms")
         yield half.index, half[columns].set_axis(clock).rolling(pd.Timedelta(minutes=minutes), min_periods=needed)
 
 

@@ -18,8 +18,6 @@ that is known: one team plays 5 m deeper from some minute on (checks/plot_confid
   mark_guesses()      writes the answer into the common data format: `confidence` and `is_visible`
   level()             "high", "medium" or "low", or None: no decision
 """
-import math
-
 import numpy as np
 import pandas as pd
 
@@ -46,40 +44,45 @@ TOO_OLD = 120  # seconds: after a stoppage of 2 minutes the coach may have talke
 
 # ---------------------------------------------------------------- positions that nobody measured
 
-def beside_the_line(begin, end, here):
-    """How far is a place from the straight line between two others? All of them are (..., 2) arrays."""
-    way, gone = end - begin, here - begin
-    length = np.hypot(way[..., 0], way[..., 1])
-    with np.errstate(divide="ignore", invalid="ignore"):
-        beside = np.abs(way[..., 0] * gone[..., 1] - way[..., 1] * gone[..., 0]) / length
-    return np.where(length > 1.5, beside, np.hypot(gone[..., 0], gone[..., 1]))  # he stands still: no direction
+def near_the_line(begin, end, here):
+    """Is a place on the straight line between two others, but for the rounding? Each is an array of x and one of y.
+
+    In units of the last digit of the data. Rounding moves every point by up to half a unit in x and in y, so a drawn
+    point is at most the square root of 2 beside the line. All distances are squared here, that is faster.
+    """
+    (way_x, way_y), (gone_x, gone_y) = end - begin, here - begin
+    length, limit = way_x ** 2 + way_y ** 2, 2.0004  # a little more than 2: computers round, too
+    beside = (way_x * gone_y - way_y * gone_x) ** 2 <= limit * length
+    return np.where(length > 1.5 ** 2, beside, gone_x ** 2 + gone_y ** 2 <= limit)  # he stands still: no direction
 
 
 def on_a_line(places, steps):
     """How long is the straight line on which a player goes? In steps, for every frame and player; 0 = on none.
 
-    places: frame x player x 2, in units of the last digit of the data. Rounding moves every point by up to half a
-            unit in x and in y, so a drawn point is at most 1.42 units (the square root of 2) beside the line.
+    places: 2 (x and y) x frame x player, in units of the last digit of the data
     steps:  a shorter line does not count
     """
     # Which stretches of this length are straight? Every frame can be the first one of such a stretch. Hardly any of
     # them passes the middle, so only a few are left for the other steps.
-    limit, middle = 1.0001 * math.sqrt(2), steps // 2
+    middle = steps // 2
     first, player = np.nonzero(
-        beside_the_line(places[:-steps], places[steps:], places[middle:middle - steps]) <= limit)
-    for step in set(range(1, steps)) - {middle}:
-        stays = beside_the_line(*(places[first + later, player] for later in (0, steps, step))) <= limit
-        first, player = first[stays], player[stays]
+        near_the_line(places[:, :-steps], places[:, steps:], places[:, middle:middle - steps]))
+    for every in (max(steps // 8, 1), 1):  # some of the steps first: whoever passes them is asked for all
+        begin, end = places[:, first, player], places[:, first + steps, player]
+        straight = np.ones(len(first), dtype=bool)
+        for step in range(every, steps, every):
+            straight &= near_the_line(begin, end, places[:, first + step, player])
+        first, player = first[straight], player[straight]
 
     # Straight stretches that begin one frame after the other are one long line. At a bend there are none.
-    straight = np.zeros((max(len(places) - steps, 0) + 1, places.shape[1]), dtype=bool)  # one empty row at the end
-    straight[first, player] = True
-    begins = straight & ~np.roll(straight, 1, axis=0)
-    number = np.where(straight, begins.T.cumsum().reshape(straight.T.shape).T, 0)
-    length = (np.bincount(number.ravel()) - 1 + steps)[number] * straight
-    line = np.zeros(places.shape[:2], dtype=int)
-    for step in range(min(steps + 1, len(places))):
-        line[step:step + len(length) - 1] = np.maximum(line[step:step + len(length) - 1], length[:-1])
+    order = np.lexsort((first, player))
+    first, player = first[order], player[order]
+    lines = np.flatnonzero((np.diff(first, prepend=-2) != 1) | (np.diff(player, prepend=-1) != 0))
+    line = np.zeros(places.shape[1:], dtype=int)
+    for one, stretches in zip(lines, np.diff(lines, append=len(first))):
+        length = stretches - 1 + steps
+        here = line[first[one]:first[one] + length + 1, player[one]]
+        here[:] = np.maximum(here, length)
     return line
 
 
@@ -99,18 +102,19 @@ def filled_in(match, rounding, straight=STRAIGHT):
     The ball is left out. In the sample data its whole path is drawn from one touch to the next, and a pass does go
     along a straight line.
     """
-    seconds = pd.Series(0.0, index=match.index)
-    clock = match[match["team"] == BALL].groupby("period")
-    for period, half in match[match["team"] != BALL].groupby("period"):
-        if len(clock.get_group(period)) < 2:
+    seconds, ball = pd.Series(0.0, index=match.index), match["team"] == BALL
+    period, frame = match["period"].to_numpy(), match["frame"].to_numpy()
+    x, y = (match[side].to_numpy() / unit for side, unit in zip("xy", rounding))
+    player, names = pd.factorize(match["player_id"])
+    for half in np.unique(period):
+        clock = match[ball & (period == half)]
+        if len(clock) < 2:
             continue  # one frame is no path
-        steps = frames_in(clock.get_group(period), straight / 60)
-        frames, row = np.unique(half["frame"], return_inverse=True)
-        column, names = pd.factorize(half["player_id"])
-        places = np.full((len(frames), len(names), 2), np.nan)
-        places[row, column] = half[["x", "y"]].to_numpy() / rounding
-
-        seconds[half.index] = on_a_line(places, steps)[row, column] * straight / steps
+        steps, rows = frames_in(clock, straight / 60), np.flatnonzero(~ball & (period == half))
+        cell = frame[rows] - frame[rows].min(), player[rows]  # of every row, in a grid of frames and players
+        places = np.full((2, cell[0].max() + 1, len(names)), np.nan)
+        places[0][cell], places[1][cell] = x[rows], y[rows]
+        seconds.iloc[rows] = on_a_line(places, steps)[cell] * straight / steps
     return seconds
 
 

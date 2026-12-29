@@ -54,6 +54,15 @@ def test_a_line_shorter_than_a_second_is_not_enough():
     assert max(gaps(a_match(drawn(shaking(10), 30, 40)))) == 1
 
 
+@pytest.mark.parametrize("frame", range(21, 60))
+def test_one_frame_beside_the_line_is_enough(frame):
+    # A long line is looked at in some places first. But every single frame has to be on it.
+    path = drawn(shaking(10), 20, 60)
+    assert filled_in(a_match(path), ROUNDING, straight=4).max() == 4
+    path[frame] += (0.02, -0.02)
+    assert filled_in(a_match(path), ROUNDING, straight=4).max() == 0
+
+
 def test_the_speed_on_the_line_may_change():
     # Some gaps were filled in on the video picture: the far side of the pitch is smaller there.
     path, part = shaking(10), np.linspace(0, 1, 51)
@@ -67,14 +76,23 @@ def test_who_stands_still_to_the_millimeter_was_not_measured():
     # The last frame before and the first one after it count too: from there a straight line leads to this place.
     assert gaps(a_match(path)) == [0.0] * 39 + [4.2] * 43 + [0.0] * 18
     assert max(gaps(a_match(shaking(10, speed=(0, 0))))) == 0  # a real player shakes even when he stands
+    assert max(gaps(a_match(np.tile(shaking(1), (10, 1))))) == 0  # and who is back every second was not on a line
 
 
 def test_a_bend_makes_two_gaps():
-    path = shaking(10)
-    path[45] += (0, 3)
-    path = drawn(drawn(path, 20, 45), 45, 75)
     # Where he turns, somebody has looked. That frame belongs to both lines, and the longer one counts.
-    assert gaps(a_match(path)) == [0.0] * 20 + [2.5] * 25 + [3.0] * 31 + [0.0] * 24
+    for bend, expected in ((45, [2.5] * 25 + [3.0] * 31), (50, [3.0] * 31 + [2.5] * 25)):
+        path = shaking(10)
+        path[bend] += (0, 3)
+        path = drawn(drawn(path, 20, bend), bend, 75)
+        assert gaps(a_match(path)) == [0.0] * 20 + expected + [0.0] * 24
+
+
+def test_two_players_never_share_a_line():
+    # The first one is out of view until frame 30, the second one from frame 21 on.
+    match = a_match(drawn(shaking(10), 10, 30), drawn(shaking(10, seed=2), 21, 41))
+    assert gaps(match) == [0.0] * 10 + [2.0] * 21 + [0.0] * 69
+    assert gaps(match, "h2") == [0.0] * 21 + [2.0] * 21 + [0.0] * 58
 
 
 def test_no_gap_goes_over_half_time_or_begins_on_the_bench():

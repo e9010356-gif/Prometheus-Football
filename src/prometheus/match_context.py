@@ -56,8 +56,8 @@ def substitutions(match):
     One of the two names is empty when nobody comes on or nobody goes off. When several players of a
     team change at the same moment, the positions do not tell who replaces whom: any pair is as good.
     """
-    players = match[match["team"] != BALL]
-    on_pitch = players.groupby(["team", "player_id"], observed=True)["frame"].agg(["min", "max"]).reset_index()
+    players = match.loc[match["team"] != BALL, ["team", "player_id", "frame"]].groupby("player_id", observed=True)
+    on_pitch = players.agg(team=("team", "first"), min=("frame", "min"), max=("frame", "max")).reset_index()
     begin, end = match["frame"].min(), match["frame"].max()
     near = frames_in(match[match["team"] == BALL], SWAP / 60)
 
