@@ -26,48 +26,56 @@ from scipy.special import chdtri
 from prometheus.normal_profile import so_far
 
 LUCK = 0.004  # how often a step at one given minute would be worth its price by luck. Then a series has a step in about
-#               1 of 20 halves in which nothing changes (checks/plot_steps.py: made-up halves, not yet real matches)
+#               1 of 20 halves in which nothing changes (checks/plot_steps.py). Whoever looks at many series of a real
+#               match needs a higher price: changes.py
 SHORTEST = 3  # minutes from one step to the next: what is over sooner is hardly more than one long attack
 DOUBT = 7     # a step may also have been where the line is only so much worse. 19 of 20 true moments are among these
 
 
-def misfit(sums, begin, end):
-    """How far the minutes after `begin` and up to `end` are from one level: all squared distances together.
+def misfits(values, play):
+    """How far the minutes between two moments are from one level, all squared distances together: [begin, end].
 
-    When nothing changes, every value adds about 1. sums: as in find_steps(). One of begin and end can be an array.
+    When nothing changes, every value adds about 1.
     """
-    play, total, squares = sums[:, np.atleast_1d(end)] - sums[:, np.atleast_1d(begin)]
-    with np.errstate(invalid="ignore"):  # 0 / 0: nothing was played
-        return (squares - np.where(play > 0, total ** 2 / play, 0)).sum(axis=1)
+    sums = np.stack([so_far(part) for part in (play, play * values, play * values ** 2)])
+    play, total, squares = sums[:, None] - sums[:, :, None]
+    with np.errstate(divide="ignore", invalid="ignore"):  # 0 / 0: nothing was played
+        return (squares - np.where(play > 0, total ** 2 / play, 0)).sum(axis=2)
 
 
-def find_steps(values, play, luck=LUCK, shortest=SHORTEST):
+def usual_price(columns):
+    """The price of a step for a single series with so many columns."""
+    return chdtri(columns, LUCK)
+
+
+def find_steps(values, play, price=None, shortest=SHORTEST):
     """The steps of a series: one row for each, in time order.
 
     values: one row per minute, its average in usual distances (divided by normal_profile.MINUTE_NOISE): when nothing
-            changes, a full minute of play strays by about 1. With several columns they all make their steps together.
-            LUCK is made for a few of them: one long attack strays in all columns at once, and with 20 of them it
-            looks like a change four times as often
+            changes, a full minute of play strays by about 1. With several columns they all make their steps together
     play:   how many minutes of play are behind each value, one column for all or one for each. Where nothing was
             played, or the value is missing (NaN), a minute does not count
+    price:  how much better the line has to become with a step. None: usual_price()
 
       minute            so many minutes come before the step
       earliest, latest  the first and the last minute at which it may have been
+      strength          how much worse the line would be without this step: more than the price
     """
     values, play = (np.asarray(part, dtype=float) for part in (values, play))
     values = values[:, None] if values.ndim == 1 else values
     play = np.where(np.isnan(values), 0, play[:, None] if play.ndim == 1 else play)
     values = np.nan_to_num(values)
-    sums = np.stack([so_far(part) for part in (play, play * values, play * values ** 2)])
-    length, price = len(values), chdtri(values.shape[1], luck)
+    length, price = len(values), usual_price(values.shape[1]) if price is None else price
+    apart = misfits(values, play)
 
     # The best line up to every minute: its cost, and where its last level begins. It is made of a best line that ends
     # earlier and one more level, so that no other line has to be tried.
-    cost, level = np.zeros(length + 1), np.zeros(length + 1, dtype=int)
-    for end in range(1, length + 1):
-        begins = np.append(0, np.arange(shortest, end - shortest + 1))
-        costs = cost[begins] + misfit(sums, begins, end) + price * (begins > 0)
-        cost[end], level[end] = costs.min(), begins[costs.argmin()]
+    cost, level = apart[0].copy(), np.zeros(length + 1, dtype=int)
+    for end in range(2 * shortest, length + 1):
+        begins = slice(shortest, end - shortest + 1)
+        costs = cost[begins] + apart[begins, end] + price
+        if costs.min() < cost[end]:
+            cost[end], level[end] = costs.min(), shortest + costs.argmin()
 
     borders = [length]
     while borders[0] > 0:
@@ -75,7 +83,8 @@ def find_steps(values, play, luck=LUCK, shortest=SHORTEST):
     steps = []
     for before, step, after in zip(borders, borders[1:], borders[2:]):
         others = np.arange(before + shortest, after - shortest + 1)
-        costs = misfit(sums, before, others) + misfit(sums, others, after)
+        costs = apart[before, others] + apart[others, after]
         possible = others[costs <= costs.min() + DOUBT]
-        steps.append((step, possible[0], possible[-1]))
-    return pd.DataFrame(steps, columns=["minute", "earliest", "latest"], dtype=int)
+        steps.append((step, possible[0], possible[-1], apart[before, after] - costs.min()))
+    columns = [("minute", int), ("earliest", int), ("latest", int), ("strength", float)]
+    return pd.DataFrame(np.array(steps, dtype=columns))

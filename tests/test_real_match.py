@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from prometheus.changes import player_moves, team_changes
 from prometheus.deviation import WHERE, by_kind, deviation, farthest, runs_outside, typical, whole_halves
 from prometheus.display import mmss, reason
 from prometheus.event_metrics import half_totals, pressing, score_timeline
@@ -630,3 +631,34 @@ def test_a_live_match_has_the_same_scores(real_phases, real_looks, real_scores):
     for frame in (69_000, 85_000):
         live = deviation(table.loc[:frame], rows[rows["frame"] <= frame], "without")
         pd.testing.assert_frame_equal(live, real_scores["away", "without"].loc[:frame])
+
+
+# ---------------------------------------------------------------- when it changes (Day 30)
+
+def test_the_players_who_go_to_another_place(real_looks, real_phases):
+    found = player_moves(real_looks, real_phases)
+    assert found[["team", "player_id", "period", "earliest", "latest"]].to_numpy().tolist() == [
+        ["home", "Player7", 1, 26, 31],    # the right back is hurt at 25:39, the game goes on at 28:19: 7 takes his place
+        ["away", "Player17", 1, 40, 40],   # the change of tactics at 40:03, without a substitution ...
+        ["away", "Player18", 1, 41, 42],   # ... and what follows after the next stoppage
+        ["home", "Player5", 2, 26, 29]]    # a home substitution at 26:23
+    assert found["meters"].round().tolist() == [21, 28, 37, 16]
+
+
+def test_no_metric_of_the_teams_makes_a_step(real_phases):
+    # Not even at 40:03: all metrics are normal there, only the places are not.
+    assert team_changes(real_phases).empty
+    assert team_changes(real_phases, price=24).empty
+    assert team_changes(real_phases, price=20)["minute"].tolist() == [43, 45]
+
+
+def test_a_live_match_sees_a_move_soon(real_looks, real_phases):
+    # Player 17 goes to the other side at 40:03. When does a live match know it?
+    def so_far(rows, minute):
+        return rows[(rows["period"] == 1) & (rows["timestamp"] <= 60 * minute)]
+
+    known = [minute for minute in range(41, 47) if "Player17" in player_moves(
+        {key: so_far(rows, minute) for key, rows in real_looks.items()},
+        {team: {phase: so_far(table, minute) for phase, table in split.items()}
+         for team, split in real_phases.items()})["player_id"].tolist()]
+    assert known == [45, 46]

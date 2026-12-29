@@ -19,7 +19,6 @@ Figure 2 (day29_how_exact.png): how large a change has to be, for one metric and
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from scipy.special import chdtrc
 
 from prometheus.display import mmss
 from prometheus.drawing import save, show
@@ -76,7 +75,7 @@ def little_by_little(size, begin):
 def every_second(clock, values):
     """The steps when every second counts as a new throw of the dice, with the usual price for that, 2 ln(n)."""
     strays = (values - values.mean()) / values.std()
-    return find_steps(strays, np.ones(len(clock)), luck=chdtrc(1, 2 * np.log(len(clock))), shortest=2)
+    return find_steps(strays, np.ones(len(clock)), price=2 * np.log(len(clock)), shortest=2)
 
 
 # ---------------------------------------------------------------- how good is it?
@@ -93,7 +92,7 @@ def the_same_as_ruptures(rng, times):
         values, _ = per_minute(*a_half(rng, a_step(size, begin)))
         values = np.nan_to_num(values)  # every minute counts the same here: ruptures does not know better
         theirs = ruptures.Pelt(model="l2", min_size=SHORTEST, jump=1).fit(values).predict(pen=price)
-        ours = find_steps(values, np.ones(MINUTES), luck=chdtrc(1, price))["minute"]
+        ours = find_steps(values, np.ones(MINUTES), price)["minute"]
         same += theirs == [*ours, MINUTES]
     return same
 

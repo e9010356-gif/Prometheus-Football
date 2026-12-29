@@ -9,19 +9,21 @@ tell who has the ball and when the game is stopped, compare each team with and
 without the ball in open play, find its average places and who stands there,
 learn what is normal for it, compare its places with the earlier matches of the
 same club, tell how far from its normal it is through the match, how sure that
-is and whether it lasts, follow its shape in the seconds after the
-ball changes hands, count passes, shots and goals, and list what happens around
-the game (goals, substitutions, cards). The next steps (when exactly a change
-begins, report) will plug in here.
+is and whether it lasts, find the minutes in which it changes and the players who
+go to another place then, follow its shape in the seconds after the ball changes
+hands, count passes, shots and goals, and list what happens around the game
+(goals, substitutions, cards). The next steps (slow changes, report) will plug in
+here.
 """
 import sys
 import time
 
 import pandas as pd
 
+from prometheus.changes import player_moves, team_changes
 from prometheus.confidence import LEVELS
 from prometheus.deviation import MINUTES, common_state, deviation, farthest, whole_halves
-from prometheus.display import called, mmss
+from prometheus.display import NAMES, called, in_words, mmss, move_in_words
 from prometheus.earlier import ANOTHER, earlier_matches, whole_match
 from prometheus.event_metrics import half_totals, pressing
 from prometheus.event_windows import around, average, change
@@ -186,6 +188,26 @@ def print_episodes(scores):
           + (f", with {short['points'].max()} points at most" if len(short) else ""))
 
 
+def print_changes(changes, moves):
+    """Print every change in time order: when it was, or may have been, and what is different since then.
+
+    changes: from team_changes(), moves: from player_moves()
+    """
+    lines = []
+    for one in changes.itertuples():
+        said = [f"{in_words(one.metric, was)} -> {in_words(one.metric, now)} {phase} the ball" for phase, was, now in
+                (("with", one.was_with, one.now_with), ("without", one.was_without, one.now_without)) if was == was]
+        lines.append((one, f"{WORDS[one.kind]}\n       {NAMES[one.metric]}: {', '.join(said)}"
+                      + (f"; also {', '.join(NAMES[metric] for metric in one.also)}" if one.also else "")))
+    for one in moves.itertuples():
+        lines.append((one, f"{called(one.player_id)} goes {move_in_words(one)}"))
+    for one, what in sorted(lines, key=lambda line: (line[0].period, line[0].minute, line[0].team)):
+        doubt = "" if one.earliest == one.latest else f" (possible from {one.earliest}:00 to {one.latest}:00)"
+        print(f"  {one.team}, period {one.period}, {one.minute}:00{doubt}: {what}")
+    if not lines:
+        print("  nothing")
+
+
 def half_time_changes(phases, seen, remembered, score):
     """One row for each team and phase: how far its second half is from the first one, and because of what.
 
@@ -320,6 +342,10 @@ def main(name):
     print("\nDoes it last? Every moment beyond the edge is a point, with the ball and without it, and a usual minute "
           f"sets the\ncount back to 0. A change is lasting with {LASTS} points:")
     print_episodes(scores)
+
+    print("\nWhen does it change? A line with as few steps as possible through the averages of every minute. A step as "
+          "clear as\nthese comes by luck in 1 match of about 50:")
+    print_changes(team_changes(phases), player_moves(seen, phases))
 
     print("\nWhat is different after half-time: the whole second half against the whole first one, 1 = the edge\n"
           f"(- = less than {ENOUGH} min of play at the same score, no answer):")

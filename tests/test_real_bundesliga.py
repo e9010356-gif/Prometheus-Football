@@ -1,17 +1,19 @@
-"""A real Bundesliga match: Fortuna Düsseldorf - Hansa Rostock, 10 September 2022 (Day 27).
+"""Two real Bundesliga matches of Fortuna Düsseldorf: against Hansa Rostock (10 September 2022, Day 27) and against
+1. FC Nürnberg (15 October 2022, Day 30).
 
-Skipped when it is not in data/raw (python get_data.py bundesliga). Somebody else knows the answers here: DFL has
-written down who has the ball, and a local newspaper what the Rostock coach has changed at half-time.
+Skipped when they are not in data/raw (python get_data.py bundesliga). Somebody else knows the answers here: DFL has
+written down who has the ball, and a local newspaper what the coaches have changed.
 """
 import pytest
 
 from prometheus import matches
+from prometheus.changes import player_moves
 from prometheus.dfl_adapter import load_match, written_down
 from prometheus.normal_profile import match_normals, places_apart
 from prometheus.phases import phase_tables, play_state
 from prometheus.places import changed_places, find_places, looks
 from prometheus.possession import team_in_possession
-from prometheus.schema import attack_direction, turn
+from prometheus.schema import TEAMS, attack_direction, turn
 from prometheus.team_metrics import match_metrics
 
 NAME = "J03WOY"
@@ -54,3 +56,18 @@ def test_rostock_has_another_formation_after_half_time(rostock):
     moved = changed_places(find_places(rows, rows["period"]), "period", 1, 2)
     was, now = moved.loc["34 Lukas Fröde"]
     assert was <= 3 < now                                            # out of the back line
+
+
+def test_the_players_who_go_to_another_place_against_nuernberg():
+    # "... moving Karbownik into the centre" (ddorf-aktuell.de, 15 October 2022, about the Düsseldorf substitutions).
+    # They come at 17:32. And at the end, 0-1 down, a centre-back goes up front.
+    if not matches.is_here("J03WPY"):
+        pytest.skip("The Bundesliga matches are not in data/raw (python get_data.py bundesliga)")
+    match = load_match(*matches.paths("J03WPY"))
+    phases = phase_tables(match_metrics(match), team_in_possession(match), play_state(match))
+    seen = {(team, phase): looks(turn(match, attack_direction(match, team)), table, team)
+            for team in TEAMS for phase, table in phases[team].items()}
+    found = player_moves(seen, phases)
+    assert found[["team", "player_id", "period", "earliest", "latest"]].to_numpy().tolist() == [
+        ["home", "8 M. Karbownik", 2, 17, 18], ["away", "36 L. Schleimer", 2, 33, 33], ["home", "5 C. Klarer", 2, 44, 44]]
+    assert found["was_ahead"].iloc[2] < -10 and found["now_ahead"].iloc[2] > 15

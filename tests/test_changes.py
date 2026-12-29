@@ -1,0 +1,234 @@
+"""When does a team change, and what? Small halves of 40 minutes whose answers can be worked out on paper.
+
+In every minute the team has the ball for 30 s, and is without it for the other 30 s. So a step after 20 of 40 minutes
+has 10 minutes of play before and after it in each phase: it brings 5 d² for each of them, d in own distances.
+"""
+import numpy as np
+import pandas as pd
+import pytest
+
+from hand_made import NAMES, SPOTS, a_table, players, swapped
+from prometheus.changes import (ENOUGH, FAR, PLAYER_PRICE, PLAYER_TABLE, PRICE, TABLE, own_distances, per_minute,
+                                player_moves, team_changes)
+from prometheus.lasting import PHASES
+from prometheus.normal_profile import METRICS, MINUTE_NOISE
+
+
+def a_half(steps, minutes=40, period=1):
+    """The tables of one team with and without the ball. All metrics are 0, but for these:
+
+    steps: {(phase, metric): (minute of the step, usual distances)}, or a list of them
+    """
+    split = {}
+    for phase in PHASES:
+        turns = [(30, 0), (30, None)] if phase == "with" else [(30, None), (30, 0)]
+        table = a_table(turns * minutes)
+        for (where, metric), several in steps.items():
+            for minute, size in several if isinstance(several, list) else [several]:
+                if where == phase:
+                    late = table["timestamp"] > 60 * minute
+                    table.loc[late, metric] += size * MINUTE_NOISE[phase][metric]
+        split[phase] = table.assign(period=period)
+    return split
+
+
+def both(metric, minute, size):
+    return {(phase, metric): (minute, size) for phase in PHASES}
+
+
+# ---------------------------------------------------------------- one value per minute
+
+def test_one_row_per_minute():
+    table = a_table([(30, 10), (30, 20), (45, None), (15, 7), (60, None), (30, 5)])
+    values, play = per_minute(table)
+    assert values.shape == play.shape == (4, len(METRICS))
+    assert play[:, 0].tolist() == [1, 0.25, 0, 0.5]                   # the last minute has only just begun
+    assert values[[0, 1, 3], 0].tolist() == [15, 7, 5] and np.isnan(values[2]).all()
+
+
+def test_how_far_a_series_strays_itself():
+    # 41 minutes make 40 pairs, and the table counts for 40 more. Nothing moves: half of it is left.
+    assert TABLE == 40
+    one = np.ones((41, 1))
+    assert own_distances(100 * one, one)[:, 0] == pytest.approx(np.full(41, 100 * np.sqrt(2)))
+    # Up and down by 1: every pair differs by 2, and that is 2² / (1 + 1) = 2.  (40 · 2 + 40) / 80 = 1.5
+    up_and_down = np.where(np.arange(41) % 2, 1.0, -1.0)[:, None]
+    assert abs(own_distances(up_and_down, one)) == pytest.approx(np.full((41, 1), 1 / np.sqrt(1.5)))
+    # A step is only one pair of them: 6² / 2 = 18 in 80. The team does not seem to stray because it has changed.
+    step = np.repeat([0.0, 6.0], [21, 20])[:, None]
+    strays = np.sqrt((18 + 40) / 80)
+    assert own_distances(step, one)[0, 0] == 0 and own_distances(step, one)[-1, 0] == pytest.approx(FAR)
+    assert own_distances(step / 3, one)[-1, 0] == pytest.approx(2 / np.sqrt((2 + 40) / 80)) and strays < 1
+
+
+def test_a_wild_minute_is_pulled_in():
+    values, play = np.zeros((41, 2)), np.ones((41, 2))
+    values[20], play[20] = [50, -50], [1, 0.25]
+    result = own_distances(values, play)
+    assert FAR == 3 and result[20].tolist() == pytest.approx([3, -6])         # with less play it may stray farther
+    assert (np.delete(result, 20, axis=0) == 0).all()
+    play[20] = 0
+    assert np.isnan(own_distances(values, play)[20]).all()
+    assert np.isnan(own_distances(values, 0 * play)).all()                    # nothing was played at all
+    # Into which direction? To the level of most of the play, not to 0.
+    most_are_90, most_are_0 = (np.repeat([0.0, 90.0], minutes)[:, None] for minutes in ([15, 26], [26, 15]))
+    one, ninety = np.ones((41, 1)), 90 / np.sqrt((90 ** 2 / 2 + 40) / 80)
+    assert own_distances(most_are_90, one)[[0, -1], 0].tolist() == pytest.approx([ninety - 3, ninety])
+    assert own_distances(most_are_0, one)[[0, -1], 0].tolist() == pytest.approx([0, 3])
+
+
+# ---------------------------------------------------------------- the metrics of a team
+
+def strength(size, phases=2, table=TABLE):
+    """A step of so many usual distances: one pair of 39 differs, by size² / (1/0.5 + 1/0.5)."""
+    return phases * 5 * size ** 2 / ((size ** 2 / 4 + table) / (39 + table))
+
+
+def test_a_change_of_a_team():
+    assert PRICE == 34 and strength(1.3) < PRICE < strength(1.35)
+    assert team_changes({"home": a_half(both("width", 20, 1.3))}).empty
+    assert team_changes({"home": a_half(both("width", 20, 1.3))}, price=30)["minute"].tolist() == [20]
+    found = team_changes({"home": a_half(both("width", 20, 1.35)), "away": a_half({})})
+    one, = found.itertuples()
+    assert (one.team, one.kind, one.period, one.minute, one.metric, one.also) == ("home", "team", 1, 20, "width", [])
+    assert one.earliest <= 20 <= one.latest and one.strength == pytest.approx(strength(1.35))
+    assert [one.was_with, one.now_with] == pytest.approx([0, 1.35 * MINUTE_NOISE["with"]["width"]])
+    assert [one.was_without, one.now_without] == pytest.approx([0, 1.35 * MINUTE_NOISE["without"]["width"]])
+
+
+@pytest.mark.parametrize("phase", PHASES)
+def test_a_change_in_one_phase_only(phase):
+    assert strength(1.35, 1) < PRICE < strength(1.9, 1)
+    assert team_changes({"home": a_half({(phase, "width"): (20, 1.35)})}).empty
+    one, = team_changes({"home": a_half({(phase, "width"): (20, 1.9)})}).itertuples()
+    other, = {"with", "without"} - {phase}
+    assert getattr(one, f"now_{phase}") > 0 and getattr(one, f"now_{other}") == 0
+
+
+def test_metrics_that_change_together_are_one_change():
+    steps = both("width", 20, 1.5) | both("depth", 20, 2) | both("mid_att_gap", 31, 2) | both("line_height", 20, 2)
+    found = team_changes({"away": a_half(steps)})
+    assert found[["kind", "minute", "metric"]].to_numpy().tolist() == [
+        ["team", 20, "depth"], ["game", 20, "line_height"], ["team", 31, "mid_att_gap"]]   # the clearest one speaks
+    assert found["also"].tolist() == [["width"], [], []]
+
+
+def test_a_vague_step_belongs_to_the_clear_one_beside_it():
+    # The step of the width is at 20:00, but it is so small that it may also have been at 22:00.
+    found = team_changes({"home": a_half(both("width", 20, 1.4) | both("depth", 22, 3))})
+    assert found[["minute", "earliest", "latest", "metric", "also"]].to_numpy().tolist() == [
+        [22, 22, 22, "depth", ["width"]]]
+    found = team_changes({"home": a_half(both("width", 20, 1.4) | both("depth", 24, 3))})
+    assert found[["minute", "latest", "metric"]].to_numpy().tolist() == [[20, 22, "width"], [24, 24, "depth"]]
+
+
+def test_there_and_back_are_two_changes():
+    steps = {(phase, "width"): [(12, 2), (28, -2)] for phase in PHASES}
+    found = team_changes({"home": a_half(steps)})
+    assert found["minute"].tolist() == [12, 28]
+    for phase in PHASES:
+        two = 2 * MINUTE_NOISE[phase]["width"]
+        assert found[[f"was_{phase}", f"now_{phase}"]].to_numpy().ravel().tolist() == pytest.approx([0, two, two, 0])
+
+
+def test_each_half_begins_anew():
+    # Another width after half-time is not a change here: that is compared elsewhere (deviation.whole_halves).
+    first, second = a_half(both("depth", 30, 2)), a_half(both("width", 0, 3) | both("depth", 25, 2), period=2)
+    halves = {phase: pd.concat([first[phase], second[phase]], ignore_index=True) for phase in PHASES}
+    found = team_changes({"home": halves})
+    assert found[["period", "minute", "metric"]].to_numpy().tolist() == [[1, 30, "depth"], [2, 25, "depth"]]
+
+
+# ---------------------------------------------------------------- the places of the players
+
+def a_team(parts, phases=PHASES):
+    """(seen, phases) of a home team. parts: (minutes, spots, names), one after the other."""
+    seen, begin = {phase: [] for phase in PHASES}, 0
+    for minutes, spots, names in parts:
+        for minute in range(begin, begin + minutes):
+            for phase, later in (("with", 0), ("without", 30)):
+                if phase in phases:
+                    seen[phase].append(players(30, spots, names, begin=60 * minute + later))
+        begin += minutes
+    empty = players(30).iloc[:0]
+    rows = {("home", phase): pd.concat(parts, ignore_index=True) if parts else empty for phase, parts in seen.items()}
+    return rows, {"home": a_half({}, begin)}
+
+
+def test_two_players_swap_places():
+    found = player_moves(*a_team([(25, SPOTS, NAMES), (15, SPOTS, swapped("h3", "h8"))]))
+    assert found["player_id"].tolist() == ["h3", "h8"] and (found["strength"] >= PLAYER_PRICE).all()
+    assert (found[["minute", "earliest", "latest"]] == 25).all(axis=None) and (found["period"] == 1).all()
+    three, eight = SPOTS[2], SPOTS[7]
+    assert found[["was_ahead", "was_left"]].to_numpy() == pytest.approx(np.array([three, eight]))
+    assert found[["now_ahead", "now_left"]].to_numpy() == pytest.approx(np.array([eight, three]))
+    assert found["meters"].tolist() == pytest.approx([np.hypot(*(three - eight))] * 2)
+
+
+def test_three_meters_ahead_are_more_than_three_to_the_left():
+    # A player usually strays more to the sides than ahead and back. The noise of the four columns: 2.1, 2.6, 1.9, 2.1.
+    # These ones do not stray at all, so that three meters are much.
+    def moved(by, **price):
+        return player_moves(*a_team([(20, SPOTS, NAMES), (20, SPOTS + by, NAMES)]), **price)
+
+    assert PLAYER_TABLE == 8
+    ahead, left = (sum(strength(3 / usual, 1, 8) for usual in columns) for columns in ((2.1, 1.9), (2.6, 2.1)))
+    assert left < PLAYER_PRICE == 97 < ahead
+    assert len(moved([3, 0])) == 10 and moved([3, 0])["strength"].to_numpy() == pytest.approx(np.full(10, ahead))
+    assert moved([0, 3]).empty and moved([0, 3], price=93)["strength"].to_numpy() == pytest.approx(np.full(10, left))
+
+
+def test_a_new_place_after_half_time_is_no_move():
+    first = a_team([(30, SPOTS, NAMES), (10, SPOTS, swapped("h3", "h8"))])
+    second = a_team([(12, SPOTS, swapped("h1", "h9")), (28, SPOTS, swapped("h2", "h4"))])
+    seen = {key: pd.concat([first[0][key], second[0][key].assign(period=2)], ignore_index=True) for key in first[0]}
+    split = {phase: pd.concat([first[1]["home"][phase], second[1]["home"][phase].assign(period=2)], ignore_index=True)
+             for phase in PHASES}
+    found = player_moves(seen, {"home": split})
+    assert found[["period", "minute", "player_id"]].to_numpy().tolist() == [
+        [1, 30, "h3"], [1, 30, "h8"], [2, 12, "h1"], [2, 12, "h2"], [2, 12, "h4"], [2, 12, "h9"]]
+
+
+def test_the_last_minute_counts_although_it_is_not_over():
+    # Two and a half minutes after the swap: only with the half one there are the three that a step needs.
+    seen, phases = a_team([(20, SPOTS, NAMES), (3, SPOTS, swapped("h2", "h9"))])
+    seen = {key: rows[rows["timestamp"] <= 60 * 22.5] for key, rows in seen.items()}
+    phases = {"home": {phase: table[table["timestamp"] <= 60 * 22.5] for phase, table in phases["home"].items()}}
+    assert player_moves(seen, phases, price=60)[["player_id", "minute"]].to_numpy().tolist() == [["h2", 20], ["h9", 20]]
+
+
+def test_nobody_moves():
+    found = player_moves(*a_team([(40, SPOTS, NAMES)]))
+    assert found.empty and "meters" in found.columns
+    # Two meters are no other place, and one minute is no change.
+    assert player_moves(*a_team([(20, SPOTS, NAMES), (20, SPOTS + [2, 0], NAMES)])).empty
+    assert player_moves(*a_team([(20, SPOTS, NAMES), (1, SPOTS, swapped("h1", "h2")), (19, SPOTS, NAMES)])).empty
+
+
+def test_a_substitute_has_not_moved_but_his_teammate_has():
+    # h5 goes off. The new player takes the place of h2, and h2 the one of h5.
+    names = [{"h5": "h2", "h2": "new"}.get(name, name) for name in NAMES]
+    found = player_moves(*a_team([(15, SPOTS, NAMES), (25, SPOTS, names)]))
+    assert found[["player_id", "minute"]].to_numpy().tolist() == [["h2", 15]]
+
+
+def test_with_too_little_play_without_the_ball_the_places_with_it_count():
+    seen, phases = a_team([(20, SPOTS, NAMES), (20, SPOTS, swapped("h3", "h8"))])
+    seen["home", "with"][["ahead", "left"]] *= 1.5
+    ahead = player_moves(seen, phases)["now_ahead"].tolist()
+    assert ahead == pytest.approx([SPOTS[7][0], SPOTS[2][0]])
+    rows = seen["home", "without"]
+    assert ENOUGH == 30
+    for seconds, wide in ((30, 1), (29, 1.5)):
+        after = rows[rows["timestamp"] <= 60 * 20 + 30 + seconds]     # so much of it is left after the swap ...
+        before = rows[rows["timestamp"] > 60 * 20 - seconds]          # ... or before it
+        for few in (after, before):
+            found = player_moves({("home", "with"): seen["home", "with"], ("home", "without"): few}, phases)
+            assert found["now_ahead"].tolist() == pytest.approx([wide * SPOTS[7][0], wide * SPOTS[2][0]])
+
+
+@pytest.mark.parametrize("phase", PHASES)
+def test_one_phase_alone_can_be_clear_enough(phase):
+    found = player_moves(*a_team([(20, SPOTS, NAMES), (20, SPOTS, swapped("h3", "h8"))], phases=[phase]))
+    assert found[["player_id", "minute"]].to_numpy().tolist() == [["h3", 20], ["h8", 20]]
+    assert found["now_ahead"].tolist() == pytest.approx([SPOTS[7][0], SPOTS[2][0]])

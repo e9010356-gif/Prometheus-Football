@@ -19,6 +19,27 @@ def test_the_numbers_do_not_need_the_drawing_library():
     assert result.stdout.strip() == "False"
 
 
+def test_the_changes_are_printed_in_time_order(capsys):
+    when = {"period": 2, "earliest": 24, "latest": 37, "strength": 40.0}
+    width = {"team": "home", "kind": "team", "minute": 36, "metric": "width", "also": ["hull_area", "depth"],
+             "was_with": 47.6, "now_with": 39.1, "was_without": 40.6, "now_without": 31.9}
+    line = {"team": "away", "kind": "game", "minute": 30, "metric": "line_height", "also": [], "was_with": float("nan"),
+            "now_with": 50.0, "was_without": 30.0, "now_without": 44.0}
+    move = {"team": "home", "player_id": "5 C. Klarer", "minute": 35, "meters": 32.4, "was_ahead": -13.0,
+            "was_left": 5.0, "now_ahead": 20.0, "now_left": 3.0}
+    main.print_changes(pd.DataFrame([width | when, line | when]), pd.DataFrame([move | when | {"earliest": 35,
+                                                                                              "latest": 35}]))
+    assert capsys.readouterr().out.splitlines() == [
+        "  away, period 2, 30:00 (possible from 24:00 to 37:00): the game is played in another place",
+        "       Back line from own goal: 30.0 m -> 44.0 m without the ball",
+        "  home, period 2, 35:00: 5 C. Klarer goes from back to front, 32 m",
+        "  home, period 2, 36:00 (possible from 24:00 to 37:00): the team plays in another way",
+        "       Width: 47.6 m -> 39.1 m with the ball, 40.6 m -> 31.9 m without the ball; also Hull area, Depth"]
+    nothing = pd.DataFrame(columns=["team"])
+    main.print_changes(nothing, nothing)
+    assert capsys.readouterr().out == "  nothing\n"
+
+
 @pytest.mark.parametrize("level, answer", [(119, "-"), (120, "0.0 (level)")])
 def test_too_little_play_at_the_same_score_is_no_answer(level, answer):
     # Level for ten minutes of the first half, but only for two of the second one. No other score is in both halves.

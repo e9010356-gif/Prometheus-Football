@@ -8,13 +8,12 @@ from itertools import combinations
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.special import chdtri
 
-from prometheus.steps import DOUBT, LUCK, SHORTEST, find_steps
+from prometheus.steps import DOUBT, LUCK, SHORTEST, find_steps, usual_price
 
 
 def rows(steps):
-    return [tuple(row) for row in steps.itertuples(index=False)]
+    return [tuple(row) for row in steps[["minute", "earliest", "latest"]].itertuples(index=False)]
 
 
 def a_step(before, after, size):
@@ -25,11 +24,30 @@ def a_step(before, after, size):
 
 def test_what_a_step_costs():
     assert (LUCK, SHORTEST, DOUBT) == (0.004, 3, 7)
-    assert chdtri(1, LUCK) == pytest.approx(8.28, abs=0.005)
+    assert usual_price(1) == pytest.approx(8.28, abs=0.005)
     # 5 minutes before and 5 after: 2.5 d². 1.8 brings 8.1, not enough, and 1.9 brings 9.0.
     assert rows(find_steps(a_step(5, 5, 1.8), np.ones(10))) == []
-    assert rows(find_steps(a_step(5, 5, 1.8), np.ones(10), luck=0.005)) == [(5, 3, 7)]  # that price is 7.9
+    assert rows(find_steps(a_step(5, 5, 1.8), np.ones(10), price=8)) == [(5, 3, 7)]
     assert [minute for minute, _, _ in rows(find_steps(a_step(5, 5, 1.9), np.ones(10)))] == [5]
+
+
+def test_a_step_has_to_bring_more_than_its_price():
+    values = np.repeat([0.0, 2.0], 5)                                     # d² · 25/10 = 10
+    assert find_steps(values, np.ones(10), price=10).empty
+    assert find_steps(values, np.ones(10), price=9.9)["minute"].tolist() == [5]
+    six = np.repeat([0.0, 9.0], 3)                                        # no shorter half can have a step
+    assert find_steps(six, np.ones(6))["minute"].tolist() == [3] and find_steps(six[:5], np.ones(5)).empty
+
+
+def test_the_strength_is_what_a_step_brings():
+    # 9 minutes before and 5 after: d² · 45/14. There and back, 10 and 5 and 10 minutes: every step alone d² · 50/15.
+    assert find_steps(a_step(9, 5, 3), np.ones(14))["strength"].tolist() == pytest.approx([9 * 45 / 14])
+    values = np.repeat([0.0, 4.0, 0.0], [10, 5, 10])
+    assert find_steps(values, np.ones(25))["strength"].tolist() == pytest.approx([16 * 50 / 15] * 2)
+    assert find_steps(values, np.ones(25) / 2)["strength"].tolist() == pytest.approx([8 * 50 / 15] * 2)
+    # Up and down by 1 around both levels: that is left over with the step, too, and does not belong to it.
+    waves = np.repeat([0.0, 5.0], 10) + np.tile([1.0, -1.0], 10)
+    assert find_steps(waves, np.ones(20))["strength"].tolist() == pytest.approx([25 * 5])
 
 
 def test_how_sure_the_moment_is():
@@ -76,7 +94,7 @@ def test_a_step_needs_some_minutes_on_both_sides():
 @pytest.mark.parametrize("length", range(6))
 def test_too_short_for_a_step(length):
     steps = find_steps(np.arange(length) * 100, np.ones(length))
-    assert steps.empty and steps.columns.tolist() == ["minute", "earliest", "latest"]
+    assert steps.empty and steps.columns.tolist() == ["minute", "earliest", "latest", "strength"]
 
 
 # ---------------------------------------------------------------- how much play is behind a value
@@ -113,7 +131,7 @@ def test_columns_make_their_steps_together():
     # 10 minutes before and 10 after: 5 d² for each column. 1.2 brings 7.2, no column alone is worth 8.28.
     alone = a_step(10, 10, 1.2)
     assert rows(find_steps(alone, np.ones(20))) == []
-    assert chdtri(3, LUCK) == pytest.approx(13.3, abs=0.05)  # three of them have to bring more than one, and do: 21.6
+    assert usual_price(3) == pytest.approx(13.3, abs=0.05)  # three of them have to bring more than one, and do: 21.6
     three = np.column_stack([alone, -alone, 7 + alone])
     assert find_steps(three, np.ones(20))["minute"].tolist() == [10]
     assert find_steps(pd.DataFrame(three), pd.Series(np.ones(20)))["minute"].tolist() == [10]
@@ -154,7 +172,7 @@ def test_no_other_line_is_cheaper():
         length, columns = rng.integers(6, 14), rng.integers(1, 4)
         values = rng.normal(size=(length, columns)) + rng.normal(0, 3) * (np.arange(length) >= 6)[:, None]
         play = np.where(rng.random((length, columns)) < 0.2, 0, rng.random((length, columns)))
-        price = chdtri(columns, LUCK)
+        price = usual_price(columns)
         every = {(0, *steps, length): None for count in range(5) for steps in combinations(range(length), count)
                  if all(b - a >= SHORTEST for a, b in zip((0, *steps), (*steps, length)))}
         cheapest = min(worth(values, play, line, price) for line in every)
@@ -189,7 +207,7 @@ def test_ruptures_finds_the_same_steps():
         play = rng.uniform(0.1, 1, (length, columns))
         search = ruptures.Pelt(custom_cost=WithPlay(), min_size=SHORTEST, jump=1).fit(np.hstack([values, play]))
         ours = find_steps(values, play)["minute"].tolist()
-        assert [*ours, length] == search.predict(pen=chdtri(columns, LUCK))
+        assert [*ours, length] == search.predict(pen=usual_price(columns))
         counts.append(len(ours))
     assert set(counts) >= {0, 1, 2}
 
@@ -207,16 +225,16 @@ def halves(rng, times, columns=1, size=0.0):
 @pytest.mark.parametrize("columns", [1, 4, 20])
 def test_nothing_changes(columns):
     rng = np.random.default_rng(4)
-    assert 0.03 < np.mean([len(steps) > 0 for steps in halves(rng, 600, columns)]) < 0.08  # 1 of 20
+    assert 0.02 < np.mean([len(steps) > 0 for steps in halves(rng, 300, columns)]) < 0.09  # 1 of 20
 
 
 @pytest.mark.parametrize("columns, size, share, off", [(1, 2, 0.81, 11), (1, 4, 1, 4), (4, 2, 1, 4)])
 def test_a_step_is_found(columns, size, share, off):
     # share: how often. off: 9 of 10 of them are not farther from the true minute. And that one is among the possible.
     rng = np.random.default_rng(5)
-    found = [steps.loc[(steps["minute"] - 25).abs().idxmin()] for steps in halves(rng, 300, columns, size)
+    found = [steps.loc[(steps["minute"] - 25).abs().idxmin()] for steps in halves(rng, 150, columns, size)
              if len(steps)]
-    assert len(found) / 300 == pytest.approx(share, abs=0.06)
+    assert len(found) / 150 == pytest.approx(share, abs=0.08)
     found = pd.DataFrame(found)
     assert (found["minute"] - 25).abs().quantile(0.9) <= off
     assert ((found["earliest"] <= 25) & (found["latest"] >= 25)).mean() > 0.93

@@ -1,4 +1,4 @@
-"""Small words for the printed reports and the figures: a time, a shirt number, a metric, the reason for a score."""
+"""Small words for the printed reports and the figures: a time, a shirt number, a place, a metric, a reason."""
 from prometheus.pitch import HALF_LENGTH
 
 NAMES = {  # every part of the deviation score
@@ -22,6 +22,23 @@ def called(player):
 def number(player):
     """The number on his shirt, for the pictures: 'Player12' -> '12', '33 F. Kastenmeier' -> '33'."""
     return called(player).split()[0]
+
+
+def place_in_words(ahead, left):
+    """Where a player stands in his team, from the meters ahead and to the left of its centre: "back left", "front"."""
+    line = "back" if ahead < -4 else "front" if ahead > 8 else "middle"
+    return line + (" left" if left > 8 else " right" if left < -8 else "")
+
+
+def move_in_words(move):
+    """Where a player goes: "from back left to middle, 17 m". move: a row of changes.player_moves()"""
+    was, now = place_in_words(move.was_ahead, move.was_left), place_in_words(move.now_ahead, move.now_left)
+    if was != now:
+        return f"from {was} to {now}, {move.meters:.0f} m"
+    ahead, left = move.now_ahead - move.was_ahead, move.now_left - move.was_left
+    if abs(ahead) > abs(left):
+        return f"{move.meters:.0f} m " + ("up the pitch" if ahead > 0 else "back")
+    return f"{move.meters:.0f} m to the " + ("left" if left > 0 else "right")
 
 
 def in_words(metric, value):
