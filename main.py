@@ -191,7 +191,7 @@ def half_time_changes(phases, seen, remembered, score):
 
     remembered: from match_normals(), score: from score_state()
     The last column is the same distance, but only for the time in which the team is ahead (or level, or behind,
-    whatever both halves have most of).
+    whatever both halves have most of). With less than ENOUGH minutes of play in one of the two there is no answer.
     """
     rows = {}
     for (team, phase), players in seen.items():
@@ -202,9 +202,10 @@ def half_time_changes(phases, seen, remembered, score):
                     else (first.average[what], second.average[what]))
         common = common_state(table, state)
         same = whole_halves(table, players, state == common)
+        enough = min(half.seconds for half in same.values()) >= 60 * ENOUGH
         rows[f"{team} {phase} the ball"] = {
             "distance": f"{distance:.1f}", "because of": PARTS[what], "P1": f"{was:.1f}", "P2": f"{now:.1f}",
-            "at the same score": f"{farthest(compare(same[2], same[1], phase))[0]:.1f} ({common})"}
+            "at the same score": f"{farthest(compare(same[2], same[1], phase))[0]:.1f} ({common})" if enough else "-"}
     return pd.DataFrame.from_dict(rows, orient="index")
 
 
@@ -263,7 +264,8 @@ def main(name):
     phases = phase_tables(tables, owner, state)
     score = score_state(events, tables["home"])
     direction = {team: attack_direction(match, team) for team in TEAMS}
-    seen = {(team, phase): looks(turn(match, direction[team]), table, team)
+    views = {team: turn(match, direction[team]) for team in TEAMS}
+    seen = {(team, phase): looks(views[team], table, team)
             for team, split in phases.items() for phase, table in split.items()}
 
     print("How much of the match is played, from the positions alone:")
@@ -319,7 +321,8 @@ def main(name):
           f"sets the\ncount back to 0. A change is lasting with {LASTS} points:")
     print_episodes(scores)
 
-    print("\nWhat is different after half-time: the whole second half against the whole first one, 1 = the edge:")
+    print("\nWhat is different after half-time: the whole second half against the whole first one, 1 = the edge\n"
+          f"(- = less than {ENOUGH} min of play at the same score, no answer):")
     print(half_time_changes(phases, seen, remembered, score).to_string())
     print("Players who stand on another place then, without the ball: "
           + "; ".join(f"{team} {', '.join(map(called, players)) or '-'}" for team, players in elsewhere.items()))
