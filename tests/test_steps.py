@@ -1,4 +1,4 @@
-"""When did it change? The steps of small series whose answers can be worked out on paper.
+"""When did it change, and did it take its time? Small series whose answers can be worked out on paper.
 
 With one minute of play behind every value, a step of size d between a and b minutes brings the line nearer by
 d² · a · b / (a + b). It has to be worth more than its price, 8.28 for one column.
@@ -9,7 +9,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from prometheus.steps import DOUBT, LUCK, SHORTEST, find_steps, usual_price
+from prometheus.steps import (DOUBT, GOES_ON, LUCK, SHORTEST, SLOW, TELL, as_columns, every_change, find_changes,
+                              find_steps, usual_price)
 
 
 def rows(steps):
@@ -238,3 +239,136 @@ def test_a_step_is_found(columns, size, share, off):
     found = pd.DataFrame(found)
     assert (found["minute"] - 25).abs().quantile(0.9) <= off
     assert ((found["earliest"] <= 25) & (found["latest"] >= 25)).mean() > 0.93
+
+
+# ---------------------------------------------------------------- a change may take its time (Day 31)
+
+def a_slope(before, during, after, size):
+    """Level, then always equally fast to the new level, and level again. One value per minute: its average."""
+    way = np.clip((np.arange(before + during + after) + 0.5 - before) / during, 0, 1)
+    return size * way
+
+
+def only(changes):
+    one, = changes
+    return one
+
+
+def test_a_step_is_a_change_that_takes_no_time():
+    # 15 minutes before and 15 after: d² · 7.5.
+    one = only(find_changes(a_step(15, 15, 4), np.ones(30)))
+    assert (one.begin, one.end, one.minute, one.pace) == (15, 15, 15, "suddenly")
+    assert one.strength == pytest.approx(16 * 7.5)
+    assert find_changes(np.zeros(30), np.ones(30)) == []
+    assert find_changes(a_step(15, 15, 1.05), np.ones(30)) == []                 # 8.27, and a change costs 8.28
+    for before in (SHORTEST, 20 - SHORTEST):                                     # as near to both ends as it can be
+        assert only(find_changes(a_step(before, 20 - before, 9), np.ones(20)))[:2] == (before, before)
+
+
+@pytest.mark.parametrize("before, during, after", [(10, 10, 10), (5, 20, 5), (8, 13, 12), (12, 25, 0)])
+def test_a_slope_is_found_from_its_first_to_its_last_minute(before, during, after):
+    values = 7 - a_slope(before, during, after, 6)
+    one = only(find_changes(values, np.ones(len(values))))
+    assert (one.begin, one.end, one.pace) == (before, before + during, "little by little")
+    assert one.minute == before + during / 2 and one.earliest <= one.minute <= one.latest
+    assert one.strength == pytest.approx(((values - values.mean()) ** 2).sum())  # this line meets every value
+
+
+def test_a_slow_change_can_be_too_small_for_a_step():
+    # From minute 10 to the end, to a level that is 1.7 higher. The best step brings 10.0, and the slope 12.6.
+    values = a_slope(10, 30, 0, 1.7)
+    assert find_steps(values, np.ones(40), price=11).empty
+    one = only(find_changes(values, np.ones(40), price=11))
+    assert (one.begin, one.end) == (10, 40)
+    assert find_changes(values, np.ones(40), price=12.7) == []
+
+
+def test_a_large_slow_change_is_no_staircase():
+    # With steps alone it takes four of them, and it is still one change.
+    values = a_slope(10, 20, 10, 12)
+    assert len(find_steps(values, np.ones(40))) == 4
+    one = only(find_changes(values, np.ones(40)))
+    assert (one.begin, one.end, one.pace) == (10, 30, "little by little")
+    # But two steps with a long level between them stay two.
+    stairs = np.repeat([0.0, 5, 10], [14, 14, 14])
+    assert [(one.begin, one.end) for one in find_changes(stairs, np.ones(42))] == [(14, 14), (28, 28)]
+    # With a short one it is cheaper to pay for one change, although the line does not meet all values then.
+    stairs = np.repeat([0.0, 2, 4], [10, 6, 10])
+    assert len(find_steps(stairs, np.ones(26))) == 2
+    one = only(find_changes(stairs, np.ones(26)))
+    assert (one.minute, one.pace) == (13, "little by little")
+
+
+def test_sometimes_nobody_can_tell_how_fast_it_was():
+    # The same change three times as large is clear in both cases.
+    assert (SLOW, TELL) == (10, 4)
+    for values, pace in ((a_step(15, 15, 1.3), "suddenly"), (a_slope(5, 20, 5, 1.6), "little by little")):
+        assert only(find_changes(values, np.ones(30))).pace == ""
+        assert only(find_changes(3 * values, np.ones(30))).pace == pace
+    assert only(find_changes(a_step(5, 4, 9), np.ones(9))).pace == ""            # too short for a slow one
+
+
+def test_a_change_that_has_just_begun_has_to_go_on():
+    # Level for 20 minutes, and then up by 3 every minute.
+    values = np.maximum(np.arange(26) + 0.5 - 20, 0) * 3
+    assert GOES_ON == 5
+    begin, end, _ = every_change(*as_columns(values[:24], np.ones(24)))
+    assert (end == 24).any() and begin[end == 24].max() == 24 - GOES_ON          # the last minutes alone say nothing
+    assert begin.min() == SHORTEST and end[end < 24].max() == 24 - SHORTEST
+    one = only(find_changes(values, np.ones(26)))
+    assert (one.begin, one.end) == (20, 26)
+
+
+def test_each_of_several_changes_may_take_its_time():
+    values = np.concatenate([a_slope(6, 12, 8, 8), 8 - a_step(3, 12, 8)])
+    first, second = find_changes(values, np.ones(41))
+    assert (first.begin, first.end, first.pace) == (6, 18, "little by little")
+    assert (second.begin, second.end, second.pace) == (29, 29, "suddenly")
+    assert second.strength == pytest.approx(8 ** 2 * 11 * 12 / 23)               # from the end of the first one on
+    # Far ones do not reach over the change between them: the possible middles stay on their own side.
+    assert first.latest < 29 and second.earliest > 18
+
+
+def test_one_row_can_stand_for_a_whole_half():
+    # The first row counts like four minutes. After it a step is possible at once, otherwise not before SHORTEST rows.
+    values, play = np.array([0.0] + [3.0] * 20), np.array([4.0] + [1.0] * 20)
+    assert only(find_changes(values, play, first=1))[:2] == (1, 1)
+    assert only(find_changes(values, play, first=1)).strength == pytest.approx(9 * 4 * 20 / 24)
+    assert only(find_changes(values, play)).begin == SHORTEST
+    assert only(find_changes(values[:4], play[:4], first=1))[:2] == (1, 1)       # three minutes are enough then
+    there_and_back = np.array([0.0] + [5.0] * 14 + [0.0] * 14)
+    for price in (None, 60):  # with 60 only the line that makes its first step at once is worth two of them
+        found = find_changes(there_and_back, np.array([4.0] + [1.0] * 28), price, first=1)
+        assert [one[:2] for one in found] == [(1, 1), (15, 15)]
+
+
+@pytest.mark.parametrize("length", range(6))
+def test_too_short_for_any_change(length):
+    assert find_changes(np.arange(length) * 100, np.ones(length)) == []
+
+
+def test_every_change_is_the_best_line_of_its_kind():
+    # The same with a library: weighted least squares for the way of the line, one change after the other.
+    rng = np.random.default_rng(6)
+    for columns in (1, 2):
+        values = rng.normal(size=(14, columns)) + np.linspace(0, 3, 14)[:, None]
+        play = np.where(rng.random((14, columns)) < 0.2, 0, rng.random((14, columns)))
+        clock = np.arange(14) + 0.5
+        for begin, end, nearer in zip(*every_change(values, play)):
+            way = np.interp(clock, [begin, end], [0, 1]) if end > begin else (clock > begin).astype(float)
+            better = 0
+            for column, weight in zip(values.T, np.sqrt(play).T):
+                level, line = (np.linalg.lstsq(weight[:, None] * np.column_stack(parts), weight * column)[0]
+                               for parts in ([np.ones(14)], [np.ones(14), way]))
+                off = [(weight ** 2 * (column - fit) ** 2).sum() for fit in (level[0], line[0] + line[1] * way)]
+                better += off[0] - off[1]
+            assert nearer == pytest.approx(better, abs=1e-9)
+
+
+def test_a_missing_minute_does_not_count_in_a_slope():
+    values, play = a_slope(8, 15, 7, 6), np.ones(30)
+    play[[3, 12, 13, 25]] = 0
+    values[[3, 12]], values[[13, 25]] = np.nan, 1000
+    one = only(find_changes(values, play))
+    assert (one.begin, one.end) == (8, 23)
+    assert find_changes(np.full(30, np.nan), np.ones(30)) == []

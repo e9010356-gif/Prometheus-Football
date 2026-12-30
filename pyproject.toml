@@ -18,6 +18,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest",
+    "pytest-xdist",  # runs the tests side by side: python -m pytest -n 4 --dist loadfile
     # Only for comparing: it has to find the same steps as steps.py. What is newer than 1.0.6 does not run with
     # Python 3.14 and later, or has to be compiled there.
     "ruptures>=1.1.9; python_version < '3.14'",

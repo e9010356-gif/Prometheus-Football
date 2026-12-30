@@ -1,4 +1,4 @@
-"""Day 30: when does a team change, and what? The steps of real matches.
+"""Day 30: when does a team change, and what? The changes of real matches.
 
     python checks/plot_changes.py            the first sample match
     python checks/plot_changes.py J03WPY     any other match (matches.py), or several
@@ -15,13 +15,14 @@ Bottom: what the system sees of it, one value per minute, and the line with the 
 also asks how good the rule is, with 40 matches of each kind made of every match that is in data/raw (plot_lasting.py
 has tested the count in the same way):
 
-  - the match is shuffled, so that nothing can have changed. How often is there a step? At the end of the half, and
+  - the match is shuffled, so that nothing can have changed. How often is there a change? At the end of the half, and
     when a live match asks after every minute.
   - then something changes at a known minute: one team begins to play in another way, or one player goes to another
     place. How often is that found, and how soon?
 
-Figure 2 (day30_known_changes.png): small changes of a team, found by the count of lasting.py and by the steps; and how
-far a player has to go until it is seen. With 40 this takes about four minutes for every match.
+Figure 2 (day30_known_changes.png): small changes of a team, found by the count of lasting.py and by changes.py; and how
+far a player has to go until it is seen. With 40 this takes about four minutes for every match. Changes that come little
+by little have a check of their own: plot_slow.py.
 """
 import sys
 
@@ -30,8 +31,8 @@ import numpy as np
 import pandas as pd
 from plot_lasting import CHANGES, FROM, from_then_on, in_another_way, measure, what_to_do
 
-from prometheus.changes import (KINDS, metric_series, metric_steps, place_steps, player_moves, player_series,
-                                team_changes)
+from prometheus.changes import (KINDS, metric_changes, metric_series, place_steps, player_moves, player_series,
+                                remembered, team_changes)
 from prometheus.display import called, move_in_words
 from prometheus.drawing import draw_places, save, show
 from prometheus.lasting import PHASES
@@ -81,39 +82,41 @@ def within_a_minute(moves, context, lengths):
 
 # ---------------------------------------------------------------- how good is the rule?
 
-def steps_in(series):
-    """Who makes a step in this match, at the end of a half and at any time: two sets of "team", "game" and "player"."""
+def changes_in(series):
+    """Who changes in this match, at the end of a half and at any time: two sets of "team", "game" and "player"."""
     at_the_end, live = set(), set()
     for team in TEAMS:
         split, rows = ({phase: series[team, phase][part] for phase in PHASES} for part in (0, 1))
+        before = {}
         for period, clock in split["with"].groupby("period")["timestamp"]:
             minutes = int(np.ceil(clock.max() / 60))
             metrics, players = metric_series(split, period), player_series(rows, period, minutes)
-            for end in range(2 * SHORTEST, minutes + 1):
+            for end in range(SHORTEST + 1, minutes + 1):
                 now = {kind for kind in KINDS if (kind not in live or end == minutes)
-                       and any(len(metric_steps(metric, *(part[:end] for part in metrics[metric])))
+                       and any(metric_changes(metric, *(part[:end] for part in metrics[metric]), before.get(metric))
                                for metric in KINDS[kind])}
                 if "player" not in live or end == minutes:
                     if any(len(place_steps(values[:end], play[:end])) for values, play in players.values()):
                         now.add("player")
                 live |= now
             at_the_end |= now
+            before = {metric: remembered(*one) for metric, one in metrics.items()}
     return at_the_end, live
 
 
-def false_steps(series, times, rng):
-    """In shuffled matches nothing can have changed. Who makes a step in them? {how they are shuffled: steps_in()}"""
+def false_changes(series, times, rng):
+    """In shuffled matches nothing can have changed. Who does in them? {how they are shuffled: changes_in()}"""
     return {"every spell with the ball alone":
-            [steps_in({key: shuffled(*one, rng) for key, one in series.items()}) for _ in range(times)],
+            [changes_in({key: shuffled(*one, rng) for key, one in series.items()}) for _ in range(times)],
             "blocks of 2 minutes, both teams together":
-            [steps_in(shuffled_minutes(series, rng)) for _ in range(times)]}
+            [changes_in(shuffled_minutes(series, rng)) for _ in range(times)]}
 
 
 def when_found(steps_until, begin):
     """Is a change after `begin` minutes found? One answer for each of AFTER. Then, when the half is over: how far off
     its moment is, and is the true one between `earliest` and `latest`? NaN: it is not found.
 
-    steps_until: minute -> the steps that are known by then
+    steps_until: minute -> the changes that are known by then
     """
     answers = []
     for after in (*AFTER, np.inf):
@@ -170,8 +173,8 @@ def known_moves(series, times, rng):
 
 
 def print_tests(false, known, moved):
-    print("\nNothing can have changed. Who makes a step anyway, at the end of a half, and when a live match asks after "
-          "every minute?")
+    print("\nNothing can have changed. Who does anyway, at the end of a half, and when a live match asks after every "
+          "minute?")
     names = {"a team plays in another way": {"team"}, "the game is played in another place": {"game"},
              "a player goes to another place": {"player"}, "any of them": {"team", "game", "player"}}
     for how, seen in false.items():
@@ -261,7 +264,7 @@ def draw_known_changes(known, moved):
     for shift, shares, color, label in ((-0.2, [COUNTED[name] for name in names], COUNT,
                                          "by the count of 9 answers \"not as usual\" (lasting.py)"),
                                         (0.2, [100 * np.mean([row[late] for row in known[name]]) for name in names],
-                                         WITHOUT, "by the steps of every metric (changes.py)")):
+                                         WITHOUT, "by the line through every metric (changes.py)")):
         bars = ax.barh(place + shift, shares, height=0.36, color=color, label=label)
         ax.bar_label(bars, fmt="%.0f%%", padding=5, fontsize=12.5)
     ax.set_yticks(place, names, fontsize=12.5)
@@ -307,7 +310,7 @@ if __name__ == "__main__":
                  f"day30_moves{'' if name == 'Sample_Game_1' else '_' + name}.png")
         if times:
             rng = np.random.default_rng(SEED)
-            for all_matches, one in zip(tests, (false_steps(series, times, rng), known_changes(
+            for all_matches, one in zip(tests, (false_changes(series, times, rng), known_changes(
                     match, owner, state, series, times, rng), known_moves(series, times, rng))):
                 for key, rows in one.items():
                     all_matches.setdefault(key, []).extend(rows)

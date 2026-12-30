@@ -20,24 +20,34 @@ def test_the_numbers_do_not_need_the_drawing_library():
 
 
 def test_the_changes_are_printed_in_time_order(capsys):
-    when = {"period": 2, "earliest": 24, "latest": 37, "strength": 40.0}
-    width = {"team": "home", "kind": "team", "minute": 36, "metric": "width", "also": ["hull_area", "depth"],
-             "was_with": 47.6, "now_with": 39.1, "was_without": 40.6, "now_without": 31.9}
-    line = {"team": "away", "kind": "game", "minute": 30, "metric": "line_height", "also": [], "was_with": float("nan"),
-            "now_with": 50.0, "was_without": 30.0, "now_without": 44.0}
+    when = {"period": 2, "begin": 36, "end": 37, "earliest": 24.5, "latest": 36.5, "strength": 40.0}
+    width = {"team": "home", "kind": "team", "minute": 36.5, "pace": "", "metric": "width",
+             "also": ["hull_area", "depth"], "was_with": 47.6, "now_with": 39.1, "was_without": 40.6,
+             "now_without": 31.9}
+    line = {"team": "away", "kind": "game", "minute": 30.0, "pace": "suddenly", "metric": "line_height", "also": [],
+            "was_with": float("nan"), "now_with": 50.0, "was_without": 30.0, "now_without": 44.0}
     move = {"team": "home", "player_id": "5 C. Klarer", "minute": 35, "meters": 32.4, "was_ahead": -13.0,
             "was_left": 5.0, "now_ahead": 20.0, "now_left": 3.0}
-    main.print_changes(pd.DataFrame([width | when, line | when]), pd.DataFrame([move | when | {"earliest": 35,
-                                                                                              "latest": 35}]))
+    main.print_changes(pd.DataFrame([width | when, when | line]),
+                       pd.DataFrame([move | when | {"earliest": 35, "latest": 35}]), {2: 48.3})
     assert capsys.readouterr().out.splitlines() == [
-        "  away, period 2, 30:00 (possible from 24:00 to 37:00): the game is played in another place",
+        "  away, period 2, 30:00 (possible from 24:00 to 37:00), suddenly: the game is played in another place",
         "       Back line from own goal: 30.0 m -> 44.0 m without the ball",
         "  home, period 2, 35:00: 5 C. Klarer goes from back to front, 32 m",
-        "  home, period 2, 36:00 (possible from 24:00 to 37:00): the team plays in another way",
+        "  home, period 2, 36:30 (possible from 24:00 to 37:00), suddenly or little by little: the team plays in "
+        "another way",
         "       Width: 47.6 m -> 39.1 m with the ball, 40.6 m -> 31.9 m without the ball; also Hull area, Depth"]
     nothing = pd.DataFrame(columns=["team"])
-    main.print_changes(nothing, nothing)
+    main.print_changes(nothing, nothing, {})
     assert capsys.readouterr().out == "  nothing\n"
+
+
+@pytest.mark.parametrize("end, words", [(42, "42:00"), (49, "the end")])
+def test_a_slow_change_has_a_beginning_and_an_end(end, words):
+    # The half is 48:18 long, so minute 49 is its last one.
+    one, = pd.DataFrame([{"begin": 6, "end": end, "minute": 24.0, "earliest": 9.0, "latest": 37.5,
+                          "pace": "little by little"}]).itertuples()
+    assert main.when_in_words(one, 48.3) == f"little by little from about 6:00 to {words}"
 
 
 @pytest.mark.parametrize("level, answer", [(119, "-"), (120, "0.0 (level)")])

@@ -1,5 +1,5 @@
 """Two real Bundesliga matches of Fortuna Düsseldorf: against Hansa Rostock (10 September 2022, Day 27) and against
-1. FC Nürnberg (15 October 2022, Day 30).
+1. FC Nürnberg (15 October 2022, Day 30 and 31).
 
 Skipped when they are not in data/raw (python get_data.py bundesliga). Somebody else knows the answers here: DFL has
 written down who has the ball, and a local newspaper what the coaches have changed.
@@ -7,7 +7,7 @@ written down who has the ball, and a local newspaper what the coaches have chang
 import pytest
 
 from prometheus import matches
-from prometheus.changes import player_moves
+from prometheus.changes import player_moves, team_changes
 from prometheus.dfl_adapter import load_match, written_down
 from prometheus.normal_profile import match_normals, places_apart
 from prometheus.phases import phase_tables, play_state
@@ -58,16 +58,35 @@ def test_rostock_has_another_formation_after_half_time(rostock):
     assert was <= 3 < now                                            # out of the back line
 
 
-def test_the_players_who_go_to_another_place_against_nuernberg():
-    # "... moving Karbownik into the centre" (ddorf-aktuell.de, 15 October 2022, about the Düsseldorf substitutions).
-    # They come at 17:32. And at the end, 0-1 down, a centre-back goes up front.
+@pytest.fixture(scope="module")
+def nuernberg():
+    """The match and its metric tables."""
     if not matches.is_here("J03WPY"):
         pytest.skip("The Bundesliga matches are not in data/raw (python get_data.py bundesliga)")
     match = load_match(*matches.paths("J03WPY"))
-    phases = phase_tables(match_metrics(match), team_in_possession(match), play_state(match))
+    return match, phase_tables(match_metrics(match), team_in_possession(match), play_state(match))
+
+
+def test_the_players_who_go_to_another_place_against_nuernberg(nuernberg):
+    # "... moving Karbownik into the centre" (ddorf-aktuell.de, 15 October 2022, about the Düsseldorf substitutions).
+    # They come at 17:32. And at the end, 0-1 down, a centre-back goes up front.
+    match, phases = nuernberg
     seen = {(team, phase): looks(turn(match, attack_direction(match, team)), table, team)
             for team in TEAMS for phase, table in phases[team].items()}
     found = player_moves(seen, phases)
     assert found[["team", "player_id", "period", "earliest", "latest"]].to_numpy().tolist() == [
         ["home", "8 M. Karbownik", 2, 17, 18], ["away", "36 L. Schleimer", 2, 33, 33], ["home", "5 C. Klarer", 2, 44, 44]]
     assert found["was_ahead"].iloc[2] < -10 and found["now_ahead"].iloc[2] > 15
+
+
+def test_nuernberg_closes_up_in_the_second_half(nuernberg):
+    # 40 m wide without the ball in the whole first half, and 34 m later on. The second half alone does not show that
+    # clearly enough: it has to remember the first one. Nobody can tell whether it came suddenly.
+    _, phases = nuernberg
+    found = team_changes(phases)
+    assert found[["team", "period", "minute", "metric", "pace"]].to_numpy().tolist() == [
+        ["away", 2, 16, "width", ""], ["home", 2, 35.5, "gk_depth", ""]]
+    assert [found["was_without"].iloc[0], found["now_without"].iloc[0]] == pytest.approx([40.0, 33.8], abs=0.05)
+    alone = {team: {phase: table[table["period"] == 2] for phase, table in split.items()}
+             for team, split in phases.items()}
+    assert "width" not in team_changes(alone)["metric"].tolist()

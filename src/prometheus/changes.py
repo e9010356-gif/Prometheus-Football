@@ -1,13 +1,18 @@
-"""When does a team change, and what? (Day 30)
+"""When does a team change, and what? (Day 30) Suddenly, or little by little? (Day 31)
 
-steps.py finds the steps of one series. Here it gets the real ones, with one value per minute of a half:
+steps.py finds the changes of one series. Here it gets the real ones, with one value per minute of a half:
 
   team_changes()  every metric of a team: its width, the gaps between its lines, how near it is to the ball ...
   player_moves()  where every player stands, measured from the centre of his team
 
 With the ball and without it are two columns of the same series. They are made of different minutes of play, so when
-both make a step at the same time, that is two proofs of one change. It finds small changes much sooner than looking at
-one of them alone.
+both change at the same time, that is two proofs of one change. It finds small changes much sooner than looking at one
+of them alone.
+
+The second half of a team does not begin with nothing. It remembers the first one, like the normal does
+(normal_profile.py): as one row in front of its minutes, which counts for four minutes of play at most. So a team that
+is narrower than before from the first minutes on is seen, too. A player only makes steps, and he begins anew: where he
+stands is not a matter of more or less, he stands on one place or on another.
 
 A real series is wilder than a made-up one, and two things make up for that (own_distances):
 
@@ -15,24 +20,25 @@ A real series is wilder than a made-up one, and two things make up for that (own
      be alike, and how much they differ tells how far this very series strays.
   2. A wild minute is pulled in. The ball flies over everybody, and for a minute nobody is near it: that is no change.
 
-And whoever looks at so many series finds a step in one of them by luck. So the prices are far higher here than for a
+And whoever looks at so many series finds a change in one of them by luck. So the prices are far higher here than for a
 single series. They come from the seven matches, shuffled so that nothing can have changed in them (shuffle.py). There a
-team makes a step in 1 match of 41 and a player in 1 of 50 when a live match asks again after every minute. When the
-halves are over, any step at all is found in 1 match of 54 (checks/plot_changes.py).
+team changes in 1 match of 44 and a player in 1 of 50 when a live match asks again after every minute. When the halves
+are over, any change at all is found in 1 match of 80 (checks/plot_changes.py).
 
   metric_series(), player_series()  one half of a match -> one row per minute
-  metric_steps(), place_steps()     the steps of one of these series
+  remembered()                      one half as the row in front of the next one
+  metric_changes(), place_steps()   the changes of one of these series
 """
 import numpy as np
 import pandas as pd
 
 from prometheus.lasting import PHASES, REASONS
-from prometheus.normal_profile import METRICS, MINUTE_NOISE, Play
+from prometheus.normal_profile import METRICS, MINUTE_NOISE, REMEMBERED, Play
 from prometheus.places import FROM_CENTRE
-from prometheus.steps import find_steps
+from prometheus.steps import SHORTEST, find_changes, find_steps
 from prometheus.time_windows import milliseconds, rows_until
 
-PRICE = 34         # of a step in a metric of a team
+PRICE = 34         # of a change in a metric of a team
 PLAYER_PRICE = 97  # and in the place of a player. Players swap places all the time, and then they swap back
 # How far the average place of a player in one minute of play usually strays, in meters: (ahead, left). Measured like
 # own_distances() does it, in all halves of the seven matches together.
@@ -41,8 +47,9 @@ TABLE = 40         # how many pairs of minutes the tables count for when a serie
 PLAYER_TABLE = 8   # far fewer for the players: a forward strays much more than a centre-back
 FAR = 3            # usual distances: a minute that is farther from the middle one is pulled in to here
 ENOUGH = 30        # seconds of play: an average place of a player needs so much
-# The metrics that can make a step, by what their change means (the ten places of a team are not one of them)
+# The metrics that can change, by what that means (the ten places of a team are not one of them)
 KINDS = {kind: [metric for metric in metrics if metric in METRICS] for kind, metrics in REASONS.items()}
+WHEN = ["begin", "end", "minute", "earliest", "latest"]  # the times of a Change
 
 
 def per_minute(half):
@@ -94,30 +101,69 @@ def player_series(split, period, minutes):
     return series
 
 
-def own_distances(values, play, table=TABLE):
-    """The same values in units in which this very series strays by about 1, and wild minutes pulled in.
+def own_strays(values, play, table=TABLE):
+    """How far this very series strays, one number per column: 1 = as far as the tables for all teams say.
 
     values: minutes x columns, already in the usual distances of all teams; play: minutes of play behind each value
     table:  how many pairs of minutes these usual distances count for
     """
-    result = np.full(values.shape, np.nan)
+    strays = np.ones(values.shape[1])
+    for column in range(values.shape[1]):
+        known = play[:, column] > 0
+        own, weight = values[known, column], play[known, column]
+        differ = np.diff(own) ** 2 / (1 / weight[1:] + 1 / weight[:-1])  # about 1 when the tables are right
+        strays[column] = np.sqrt((differ.sum() + table) / (len(differ) + table))
+    return strays
+
+
+def own_distances(values, play, table=TABLE):
+    """The same values in units in which this very series strays by about 1, and wild minutes pulled in.
+
+    The arguments are those of own_strays().
+    """
+    result, strays = np.full(values.shape, np.nan), own_strays(values, play, table)
     for column in range(values.shape[1]):
         known = play[:, column] > 0
         if not known.any():
             continue
         own, weight = values[known, column], play[known, column]
-        differ = np.diff(own) ** 2 / (1 / weight[1:] + 1 / weight[:-1])  # about 1 when the tables are right
-        strays = np.sqrt((differ.sum() + table) / (len(differ) + table))
         order = np.argsort(own, kind="stable")
         half_way = np.searchsorted(np.cumsum(weight[order]), weight.sum() / 2)
-        middle, far = own[order][half_way], FAR * strays / np.sqrt(weight)
-        result[known, column] = np.clip(own, middle - far, middle + far) / strays
+        middle, far = own[order][half_way], FAR * strays[column] / np.sqrt(weight)
+        result[known, column] = np.clip(own, middle - far, middle + far) / strays[column]
     return result
 
 
-def metric_steps(metric, values, play, price=PRICE):
-    """The steps of a metric of a team. values, play: from metric_series(), or the first minutes of them."""
-    return find_steps(own_distances(values / [MINUTE_NOISE[phase][metric] for phase in PHASES], play), play, price)
+def average_of(values, play):
+    """The average of every column, each minute as often as its play. Nothing played: NaN."""
+    with np.errstate(invalid="ignore"):  # 0 / 0
+        return np.nansum(values * play, axis=0) / play.sum(axis=0)
+
+
+def remembered(values, play):
+    """A whole half as one row in front of the next one: (its average, minutes of play that it counts for).
+
+    values, play: from metric_series()
+    """
+    return average_of(values, play)[None], np.minimum(play.sum(axis=0), REMEMBERED / 60)[None]
+
+
+def metric_changes(metric, values, play, before=None, price=PRICE):
+    """The changes of a metric of a team: [(Change, its level before, its level after)], in the unit of the metric.
+
+    values, play: from metric_series(), or the first minutes of them; before: the half before, from remembered()
+    """
+    usual = np.array([MINUTE_NOISE[phase][metric] for phase in PHASES])
+    own, in_front = own_distances(values / usual, play), 0
+    if before is not None:  # it is no minute, so it is not pulled in, and does not count in the times
+        average, counts = before
+        own = np.vstack([average / usual / own_strays(values / usual, play), own])
+        values, play, in_front = np.vstack([average, values]), np.vstack([counts, play]), 1
+    changes = find_changes(own, play, price, first=in_front or SHORTEST)
+    froms, tos = [0, *(one.end for one in changes)], [*(one.begin for one in changes[1:]), len(values)]
+    return [(one._replace(**{when: getattr(one, when) - in_front for when in WHEN}),
+             *both_levels(values[a:b], play[a:b], one.begin - a, one.end - a))
+            for a, b, one in zip(froms, tos, changes)]
 
 
 def place_steps(values, play, price=PLAYER_PRICE):
@@ -129,10 +175,22 @@ def place_steps(values, play, price=PLAYER_PRICE):
 def before_and_after(steps, values, play):
     """For every step the averages between the step before it and this one, and from there to the next one."""
     borders = [0, *steps["minute"], len(values)]
-    with np.errstate(invalid="ignore"):  # 0 / 0: nothing was played
-        levels = [np.nansum(values[a:b] * play[a:b], axis=0) / play[a:b].sum(axis=0)
-                  for a, b in zip(borders, borders[1:])]
+    levels = [average_of(values[a:b], play[a:b]) for a, b in zip(borders, borders[1:])]
     return list(zip(levels, levels[1:]))
+
+
+def both_levels(values, play, begin, end):
+    """The level before a change and the one after it, for every column: of the line that is nearest to the values.
+
+    begin, end: the change, in rows of values. For a step these are the averages before it and after it.
+    """
+    clock = np.arange(len(values)) + 0.5
+    way = np.clip((clock - begin) / (end - begin), 0, 1) if end > begin else (clock > begin).astype(float)
+    way, middle = way[:, None], average_of(values, play)
+    with np.errstate(divide="ignore", invalid="ignore"):  # nothing was played before the change, or after it
+        half_way = (way * play).sum(axis=0) / play.sum(axis=0)
+        whole = average_of((way - half_way) * (values - middle), play) / average_of((way - half_way) ** 2, play)
+    return middle - half_way * whole, middle + (1 - half_way) * whole
 
 
 def team_changes(phases, price=PRICE):
@@ -141,41 +199,43 @@ def team_changes(phases, price=PRICE):
     phases: from phase_tables()
 
       team, kind        whose it is, and "team" when it plays in another way, "game" when that is played elsewhere
-      period, minute    the half, and how many minutes of it come before the change
-      earliest, latest  the first and the last minute at which it may have been
+      period            the half. All minutes count from its beginning
+      begin, end        from when to when it changes. Both are the same when it is best told as a step
+      minute            the middle of that; earliest, latest: where the middle may also have been
+      pace              "suddenly", "little by little", or "" when nobody can tell
       strength          how clear it is: more than the price
-      metric            the metric that shows it best. Others with a step that may be at the same time are the same
+      metric            the metric that shows it best. Others that may have changed at the same time are the same
                         change, and stand in `also`
-      was_with, now_with, was_without, now_without  its average before and after, with and without the ball
+      was_with, now_with, was_without, now_without  its level before and after, with and without the ball
     """
     rows = []
     for team, split in phases.items():
+        before = {}
         for period in split["with"]["period"].unique():
             series = metric_series(split, period)
             for kind, metrics in KINDS.items():
-                found = []
-                for metric in metrics:
-                    values, play = series[metric]
-                    steps = metric_steps(metric, values, play, price)
-                    for step, (was, now) in zip(steps.itertuples(index=False), before_and_after(steps, values, play)):
-                        found.append({"team": team, "kind": kind, "period": period, **step._asdict(), "metric": metric,
-                                      "was_with": was[0], "now_with": now[0], "was_without": was[1],
-                                      "now_without": now[1]})
-                rows += together(found)
-    return in_time_order(rows, ["team", "kind", "period", "minute", "earliest", "latest", "strength", "metric", "also",
-                                "was_with", "now_with", "was_without", "now_without"])
+                rows += together([
+                    {"team": team, "kind": kind, "period": period, **change._asdict(), "metric": metric,
+                     "was_with": was[0], "now_with": now[0], "was_without": was[1], "now_without": now[1]}
+                    for metric in metrics
+                    for change, was, now in metric_changes(metric, *series[metric], before.get(metric), price)])
+            before = {metric: remembered(*one) for metric, one in series.items()}
+    return in_time_order(rows, {
+        "team": object, "kind": object, "period": int, "begin": int, "end": int, "minute": float, "earliest": float,
+        "latest": float, "pace": object, "strength": float, "metric": object, "also": object, "was_with": float,
+        "now_with": float, "was_without": float, "now_without": float})
 
 
 def together(found):
-    """Steps of several metrics that may be at the same time are one change: the clearest of them speaks for all."""
+    """Changes of several metrics that may be at the same time are one: the clearest of them speaks for all."""
     changes = []
-    for step in sorted(found, key=lambda one: -one["strength"]):
+    for one in sorted(found, key=lambda one: -one["strength"]):
         same = [change for change in changes
-                if change["earliest"] <= step["latest"] and step["earliest"] <= change["latest"]]
+                if change["earliest"] <= one["latest"] and one["earliest"] <= change["latest"]]
         if same:
-            same[0]["also"].append(step["metric"])
+            same[0]["also"].append(one["metric"])
         else:
-            changes.append(step | {"also": []})
+            changes.append(one | {"also": []})
     return changes
 
 
@@ -185,7 +245,9 @@ def player_moves(seen, phases, price=PLAYER_PRICE):
     seen: the rows of looks(), {(team, phase): rows}; phases: from phase_tables(), for the length of each half
 
       team, player_id   who it is
-      period, minute, earliest, latest, strength  as in team_changes()
+      period, minute    the half, and how many minutes of it come before the move
+      earliest, latest  the first and the last minute at which it may have been
+      strength          how clear it is: more than the price
       meters            how far it is from the old place to the new one
       was_ahead, was_left, now_ahead, now_left    both places without the ball, measured from the centre of the team.
                         With the ball when there is too little play without it
@@ -205,12 +267,12 @@ def player_moves(seen, phases, price=PLAYER_PRICE):
                     rows.append({"team": team, "player_id": player, "period": period, **step._asdict(),
                                  "meters": np.hypot(*(now - was)), "was_ahead": was[0], "was_left": was[1],
                                  "now_ahead": now[0], "now_left": now[1]})
-    return in_time_order(rows, ["team", "player_id", "period", "minute", "earliest", "latest", "strength", "meters",
-                                "was_ahead", "was_left", "now_ahead", "now_left"])
+    return in_time_order(rows, {"team": object, "player_id": object, "period": int, "minute": int, "earliest": int,
+                                "latest": int, "strength": float, "meters": float, "was_ahead": float,
+                                "was_left": float, "now_ahead": float, "now_left": float})
 
 
 def in_time_order(rows, columns):
-    """The rows as a table, sorted by their time."""
-    table = pd.DataFrame(rows, columns=columns)
-    whole = {"period": int, "minute": int, "earliest": int, "latest": int}
-    return table.astype(whole).sort_values(["period", "minute"], kind="stable", ignore_index=True)
+    """The rows as a table, sorted by their time. columns: {name: type}"""
+    return pd.DataFrame(rows, columns=list(columns)).astype(columns).sort_values(
+        ["period", "minute"], kind="stable", ignore_index=True)

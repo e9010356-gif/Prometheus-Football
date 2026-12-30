@@ -9,12 +9,13 @@ tell who has the ball and when the game is stopped, compare each team with and
 without the ball in open play, find its average places and who stands there,
 learn what is normal for it, compare its places with the earlier matches of the
 same club, tell how far from its normal it is through the match, how sure that
-is and whether it lasts, find the minutes in which it changes and the players who
-go to another place then, follow its shape in the seconds after the ball changes
-hands, count passes, shots and goals, and list what happens around the game
-(goals, substitutions, cards). The next steps (slow changes, report) will plug in
-here.
+is and whether it lasts, find out when it changes, suddenly or little by little,
+and which players go to another place then, follow its shape in the seconds after
+the ball changes hands, count passes, shots and goals, and list what happens
+around the game (goals, substitutions, cards). The next steps (one list of all
+changes, report) will plug in here.
 """
+import math
 import sys
 import time
 
@@ -188,10 +189,23 @@ def print_episodes(scores):
           + (f", with {short['points'].max()} points at most" if len(short) else ""))
 
 
-def print_changes(changes, moves):
+def when_in_words(one, minutes):
+    """When a change was, and how sure that is: "17:00 (possible from 17:00 to 18:00)".
+
+    one: a row of team_changes() or player_moves(); minutes: how long this half is
+    """
+    pace = getattr(one, "pace", None)
+    if pace == "little by little":
+        return f"{pace} from about {one.begin}:00 to " + ("the end" if one.end >= minutes else f"{one.end}:00")
+    doubt = f" (possible from {math.floor(one.earliest)}:00 to {math.ceil(one.latest)}:00)"
+    return (f"{int(one.minute)}:{'30' if one.minute % 1 else '00'}" + (doubt if one.earliest < one.latest else "")
+            + {None: "", "": ", suddenly or little by little"}.get(pace, f", {pace}"))
+
+
+def print_changes(changes, moves, minutes):
     """Print every change in time order: when it was, or may have been, and what is different since then.
 
-    changes: from team_changes(), moves: from player_moves()
+    changes: from team_changes(), moves: from player_moves(), minutes: {period: how long it is}
     """
     lines = []
     for one in changes.itertuples():
@@ -202,8 +216,7 @@ def print_changes(changes, moves):
     for one in moves.itertuples():
         lines.append((one, f"{called(one.player_id)} goes {move_in_words(one)}"))
     for one, what in sorted(lines, key=lambda line: (line[0].period, line[0].minute, line[0].team)):
-        doubt = "" if one.earliest == one.latest else f" (possible from {one.earliest}:00 to {one.latest}:00)"
-        print(f"  {one.team}, period {one.period}, {one.minute}:00{doubt}: {what}")
+        print(f"  {one.team}, period {one.period}, {when_in_words(one, minutes[one.period])}: {what}")
     if not lines:
         print("  nothing")
 
@@ -343,9 +356,10 @@ def main(name):
           f"sets the\ncount back to 0. A change is lasting with {LASTS} points:")
     print_episodes(scores)
 
-    print("\nWhen does it change? A line with as few steps as possible through the averages of every minute. A step as "
-          "clear as\nthese comes by luck in 1 match of about 50:")
-    print_changes(team_changes(phases), player_moves(seen, phases))
+    print("\nWhen does it change? A line through the averages of every minute that leaves its level as seldom as "
+          "possible, in a\nstep or on a slope. A change as clear as these comes by luck in 1 match of about 80:")
+    lengths = tables["home"].groupby("period")["timestamp"].max() / 60
+    print_changes(team_changes(phases), player_moves(seen, phases), lengths)
 
     print("\nWhat is different after half-time: the whole second half against the whole first one, 1 = the edge\n"
           f"(- = less than {ENOUGH} min of play at the same score, no answer):")
