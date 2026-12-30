@@ -19,7 +19,7 @@ That is the picture above. Rostock's ten places move by 4.8 m without the ball a
 
 ### A team that leads 1–0 closes up at the end
 
-In these five matches two changes of a team last. Both come in the last quarter of an hour, and both times it is the team that leads 1–0: without the ball Nürnberg is 32 m wide instead of 40, and Düsseldorf 32 instead of 41. No other of the five matches is a 1–0 at that time. Two cases are a first hint, not a rule: Kaiserslautern also closes up late, though less, at 1–1.
+In these five matches two changes of a team last. Both come in the last quarter of an hour, and both times it is the team that leads 1–0: without the ball Nürnberg is 32 m wide instead of 40, and Düsseldorf 32 instead of 41. No other of the five matches is a 1–0 at that time. Two cases are a first hint, not a rule: Kaiserslautern also closes up late, at 1–1, and St. Pauli, 0–1 down and with ten men, little by little through most of the second half.
 
 ![The count of both teams through the match Düsseldorf - Nürnberg](docs/images/day26_lasting_J03WPY.png)
 *Düsseldorf – Nürnberg 0–1. Once per minute: does the team play as usual? One brick = one "no", with the ball or without it; a usual minute takes them all away. From nine bricks on the change is lasting.*
@@ -115,12 +115,15 @@ The match was played again, seen by cameras that follow the ball and show only a
    ![How many known changes are called lasting within so many minutes](docs/images/day26_known_changes.png)
    *How much does it find? One team was made to play in another way from a known minute on: how often, and how soon, does the system say that it lasts?*
 
-7. **Find the moment.** Through the averages of every minute goes a line with as few steps as possible. Every step is a change, of a team or of the place of one player, and the system also says from when to when it may have been. A step has to be so clear that luck hardly ever makes one: in shuffled matches there is one in 1 of 54.
+7. **Find the moment.** Through the averages of every minute goes a line that leaves its level as seldom as possible, in a step or on a slope. Every time it does is a change, of a team or of the place of one player. The system also says from when to when it may have been, and whether it came suddenly or little by little, if that can be told. A change has to be so clear that luck hardly ever makes one: in shuffled matches there is one in 1 of 80.
 
-   ![How often a known change is found, by the count and by the steps, and how far a player has to go](docs/images/day30_known_changes.png)
+   ![The four changes of a team in seven matches, minute by minute](docs/images/day31_slow.png)
+   *Every change of a team in the seven matches. One dot per minute, the larger, the more play; pale = where the middle of the change may be. Triangle = substitution of this team, square = red card, circle = goal.*
+
+   ![How often a known change is found, by the count and by the line, and how far a player has to go](docs/images/day30_known_changes.png)
    *How much does it find? Left: one team was made to play in another way from a known minute on. Grey = the count of step 6 calls it lasting, blue = the search for the moment finds it. Right: one player was put somewhere else.*
 
-8. *Next:* follow **slow** changes, too, and write a **report** with the evidence.
+8. *Next:* put everything into **one list** of changes, next to the goals, substitutions and cards, and write a **report** with the evidence.
 
 It is made to run during a match: played as if it were live, a recording gives the same numbers, at most 8 s later. Every rule in detail: **[docs/how-it-works.md](docs/how-it-works.md)**
 
@@ -140,7 +143,7 @@ It is made to run during a match: played as if it were live, a recording gives t
 | V2 | phone camera, for lower leagues and academies | planned |
 | V3 | TV broadcast, wide shots only | planned |
 
-Done in V0: reading, sorting, measuring, comparing, the normal profile of each half with and without the ball, the deviation score through the match, what is behind it, how sure it is, whether it lasts, when it changes and who goes to another place then, and how a team stands in its earlier matches. All limits are set with seven matches; two more Bundesliga matches stay closed until the last test before the release. Next: slow changes (CUSUM, EWMA) → evidence report.
+Done in V0: reading, sorting, measuring, comparing, the normal profile of each half with and without the ball, the deviation score through the match, what is behind it, how sure it is, whether it lasts, when it changes, suddenly or little by little, and who goes to another place then, and how a team stands in its earlier matches. All limits are set with seven matches; two more Bundesliga matches stay closed until the last test before the release. Next: one list of all changes → evidence report.
 
 ## Quick start
 
