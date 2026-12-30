@@ -3,12 +3,10 @@
     python checks/plot_changes.py            the first sample match
     python checks/plot_changes.py J03WPY     any other match (matches.py), or several
 
-Printed: how many players go to another place (changes.py), and with how many of these moves something happens within a
-minute: a goal, a substitution, a red card or the end of a long stoppage. The rule knows nothing about any of these. How
-many would it be if the moves were somewhere else in the same half?
+Printed: how many players go to another place (changes.py), and how many times a team changes.
 
 Figure 1 (day30_moves.png): the players who go to another place. Top: where they stood, and where they stand then.
-Bottom: what the system sees of it, one value per minute, and the line with the step.
+Bottom: what the system sees of the clearest one, one value per minute, and the line with the step.
 
     python checks/plot_changes.py 40
 
@@ -22,7 +20,8 @@ has tested the count in the same way):
 
 Figure 2 (day30_known_changes.png): small changes of a team, found by the count of lasting.py and by changes.py; and how
 far a player has to go until it is seen. With 40 this takes about four minutes for every match. Changes that come little
-by little have a check of their own: plot_slow.py.
+by little have a check of their own, plot_slow.py, and so have players who move beside a teammate or in the minute of a
+goal or a substitution: plot_company.py. Here every player is asked alone.
 """
 import sys
 
@@ -36,7 +35,6 @@ from prometheus.changes import (KINDS, metric_changes, metric_series, place_step
 from prometheus.display import called, move_in_words
 from prometheus.drawing import draw_places, save, show
 from prometheus.lasting import PHASES
-from prometheus.match_context import context_events
 from prometheus.matches import load
 from prometheus.phases import play_state
 from prometheus.places import FROM_CENTRE
@@ -46,8 +44,8 @@ from prometheus.shuffle import shuffled, shuffled_minutes
 from prometheus.steps import SHORTEST
 
 SEED = 30
-EVENTS = ("goal", "substitution", "red_card", "player_off", "long_stoppage")
 MOST = 4                     # moves in figure 1: the clearest ones
+TOGETHER = 3                 # minutes: moves of teammates that are nearer than this are in one picture
 CENTRE = -8                  # where on the pitch the centre of the team is drawn, in meters
 AFTER = (5, 10, 17)          # minutes after a known change
 NEAR = 5                     # minutes: a step that is farther from a known change is another one
@@ -66,18 +64,6 @@ def tables(series, minute=np.inf):
         phases.setdefault(team, {})[phase] = table[table["timestamp"] <= 60 * minute]
         seen[team, phase] = rows[rows["timestamp"] <= 60 * minute]
     return phases, seen
-
-
-def within_a_minute(moves, context, lengths):
-    """For every move: does something happen within a minute of it, and how likely would that be at any other time?"""
-    known, chance = [], []
-    for one in moves.itertuples():
-        when = context.loc[context["kind"].isin(EVENTS) & (context["period"] == one.period), "timestamp"] / 60
-        begins = np.arange(3, lengths[one.period] - 3 - (one.latest - one.earliest))
-        there = [((when >= begin - 1) & (when <= begin + one.latest - one.earliest + 1)).any() for begin in begins]
-        known.append(((when >= one.earliest - 1) & (when <= one.latest + 1)).any())
-        chance.append(np.mean(there))
-    return known, chance
 
 
 # ---------------------------------------------------------------- how good is the rule?
@@ -208,7 +194,7 @@ def draw_move(axes, seen, moves, move, minutes, club):
     """One move of a player. moves: all of them, for the teammates who go somewhere else at the same time."""
     pitch, ax = axes
     his_team = moves[(moves["team"] == move.team) & (moves["period"] == move.period)]
-    others = his_team[(his_team["minute"] - move.minute).abs() <= 3]
+    others = his_team[(his_team["minute"] - move.minute).abs() <= TOGETHER]
     spots = stands_then(seen, move)
     for one in others.itertuples():
         spots.loc[one.player_id] = one.now_ahead, one.now_left
@@ -241,8 +227,13 @@ def draw_move(axes, seen, moves, move, minutes, club):
 
 
 def draw_moves(seen, moves, lengths, clubs):
-    """Figure 1: the clearest moves of a match, in time order."""
-    chosen = moves.loc[sorted(moves["strength"].nlargest(MOST).index)]
+    """Figure 1: the clearest moves of a match, in time order. Teammates who move with somebody are in his picture."""
+    chosen = moves.iloc[:0]
+    for number, move in moves.sort_values("strength", ascending=False, kind="stable").iterrows():
+        there = chosen[(chosen["team"] == move["team"]) & (chosen["period"] == move["period"])]
+        if len(chosen) < MOST and not ((there["minute"] - move["minute"]).abs() <= TOGETHER).any():
+            chosen = moves.loc[[*chosen.index, number]]
+    chosen = chosen.sort_index()
     fig, axes = plt.subplots(2, len(chosen), figsize=(max(5.4 * len(chosen), 10) + 0.6, 8.9), layout="constrained",
                              squeeze=False, height_ratios=[1.35, 1])
     for column, move in zip(axes.T, chosen.itertuples()):
@@ -291,19 +282,16 @@ if __name__ == "__main__":
     names, times = what_to_do(sys.argv[1:])
     if not sys.argv[1:]:
         names = names[:1]
-    tests, there, by_chance = ({}, {}, {}), [], []
+    tests = {}, {}, {}
     for name in names:
         print(f"\n{name}: measuring both teams...", flush=True)
-        _, match, events, clubs, _ = load(name)
+        _, match, _, clubs, _ = load(name)
         owner, state = team_in_possession(match), play_state(match)
         series = measure(match, owner, state)
         phases, seen = tables(series)
         moves, changes = player_moves(seen, phases), team_changes(phases)
         lengths = {period: int(np.ceil(clock.max() / 60)) for period, clock in
                    phases["home"]["with"].groupby("period")["timestamp"]}
-        context = context_events(match, events, state)
-        near, chance = within_a_minute(moves, context, lengths)
-        there, by_chance = there + near, by_chance + chance
         print(f"  {len(moves)} times a player goes to another place, {len(changes)} times a team changes in a metric")
         if len(moves):
             save(draw_moves(seen, moves, lengths, clubs),
@@ -314,10 +302,6 @@ if __name__ == "__main__":
                     match, owner, state, series, times, rng), known_moves(series, times, rng))):
                 for key, rows in one.items():
                     all_matches.setdefault(key, []).extend(rows)
-    if there:
-        print(f"\nWithin a minute of {sum(there)} of these {len(there)} moves there is a goal, a substitution, a red "
-              "card or the end of a long\nstoppage. If they were anywhere else in the same halves, it would be "
-              f"{sum(by_chance):.1f}.")
     if times:
         print_tests(*tests)
         save(draw_known_changes(*tests[1:]), "day30_known_changes.png")

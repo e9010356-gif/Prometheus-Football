@@ -26,10 +26,17 @@ In these five matches two changes of a team last. Both come in the last quarter 
 
 ### A left back goes into midfield, a centre-back up front
 
-Düsseldorf is 0–1 down against Nürnberg. At 17:00 of the second half number 8 leaves the left side of the defence for midfield, and at 44:00 the centre-back, number 5, goes up front. The system finds both, with the minute, from the positions alone. [A local newspaper](https://www.ddorf-aktuell.de/2022/10/15/duesseldorf-heimniederlage-kraftlose-fortuna-verliert-01-00-gegen-den-1-fc-nuernberg/) writes in one sentence about three substitutes and about the move of number 8, Karbownik, into the centre. The three came on at 17:32.
+Düsseldorf is 0–1 down against Nürnberg. At 17:00 of the second half number 8 leaves the left side of the defence for midfield, and at 44:00 the centre-back, number 5, goes up front. In the same minute number 31 drops back from midfield into his place. The system finds all of it, with the minute, from the positions alone. [A local newspaper](https://www.ddorf-aktuell.de/2022/10/15/duesseldorf-heimniederlage-kraftlose-fortuna-verliert-01-00-gegen-den-1-fc-nuernberg/) writes in one sentence about three substitutes and about the move of number 8, Karbownik, into the centre. The three came on at 17:32.
 
-![Three players who go to another place in the second half of Düsseldorf - Nürnberg](docs/images/day30_moves_J03WPY.png)
+![The players who go to another place in the second half of Düsseldorf - Nürnberg](docs/images/day30_moves_J03WPY.png)
 *Düsseldorf – Nürnberg, second half. Top: the team after each move, without the ball; the arrow begins at the old place. Bottom: where the player stands in every minute (light = with the ball, dark = without it), and the line with a step that is found.*
+
+### A player seldom moves alone
+
+In the seven matches 23 moves of players are clear without any help. 12 of them come in the very minute of a goal, a substitution of the same team, a red card or the end of a long stoppage; by luck it would be 4. And somebody has to take the place that a player leaves: six teammates go to another place at the same time, and by luck it would be less than one. The system uses both. With such company a move needs less proof, and a live match knows it sooner: when two players swap their places in the minute of a goal or a substitution, both are known after ten minutes in 77% of the tests instead of 53%.
+
+![When players go to another place, and three times a teammate who moves with somebody else](docs/images/day33_company.png)
+*Top left: these moves, and how far each of them is from the nearest event. The other three: players who move together. Yellow = clear without any help, orange = found because a teammate moves, too.*
 
 ### One club, two formations
 
@@ -115,7 +122,7 @@ The match was played again, seen by cameras that follow the ball and show only a
    ![How many known changes are called lasting within so many minutes](docs/images/day26_known_changes.png)
    *How much does it find? One team was made to play in another way from a known minute on: how often, and how soon, does the system say that it lasts?*
 
-7. **Find the moment.** Through the averages of every minute goes a line that leaves its level as seldom as possible, in a step or on a slope. Every time it does is a change, of a team or of the place of one player. The system also says from when to when it may have been, and whether it came suddenly or little by little, if that can be told. A change has to be so clear that luck hardly ever makes one: in shuffled matches there is one in 1 of 80.
+7. **Find the moment.** Through the averages of every minute goes a line that leaves its level as seldom as possible, in a step or on a slope. Every time it does is a change, of a team or of the place of one player. The system also says from when to when it may have been, and whether it came suddenly or little by little, if that can be told. A change has to be so clear that luck hardly ever makes one: in shuffled matches there is one in 1 of 60. Next to it stand the score and, when the moment is clear, what else happens then.
 
    ![The four changes of a team in seven matches, minute by minute](docs/images/day31_slow.png)
    *Every change of a team in the seven matches. One dot per minute, the larger, the more play; pale = where the middle of the change may be. Triangle = substitution of this team, square = red card, circle = goal.*
@@ -143,7 +150,7 @@ It is made to run during a match: played as if it were live, a recording gives t
 | V2 | phone camera, for lower leagues and academies | planned |
 | V3 | TV broadcast, wide shots only | planned |
 
-Done in V0: reading, sorting, measuring, comparing, the normal profile of each half with and without the ball, the deviation score through the match, what is behind it, how sure it is, whether it lasts, when it changes, suddenly or little by little, and who goes to another place then, and how a team stands in its earlier matches. All limits are set with seven matches; two more Bundesliga matches stay closed until the last test before the release. Next: one list of all changes → evidence report.
+Done in V0: reading, sorting, measuring, comparing, the normal profile of each half with and without the ball, the deviation score through the match, what is behind it, how sure it is, whether it lasts, when it changes, suddenly or little by little, who goes to another place then and who goes with him, what else happens in that minute, and how a team stands in its earlier matches. All limits are set with seven matches; two more Bundesliga matches stay closed until the last test before the release. Next: one list of all changes → evidence report.
 
 ## Quick start
 

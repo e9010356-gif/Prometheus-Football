@@ -12,7 +12,7 @@ From the positions of all players and the ball, 25 times per second, to numbers 
 - [One score: how far from normal](#one-score-how-far-from-normal)
 - [The score through the match](#the-score-through-the-match): has the game moved, or has the team changed?
 - [Does it last](#does-it-last)
-- [When did it change](#when-did-it-change), suddenly or little by little, and who goes to another place then
+- [When did it change](#when-did-it-change), suddenly or little by little, who goes to another place then, and who goes with him
 - [From match to match](#from-match-to-match)
 - [How sure is it](#how-sure-is-it)
 
@@ -212,7 +212,7 @@ The two kinds of reasons (see [above](#the-score-through-the-match)) have a coun
 
 ## When did it change
 
-![Three players who go to another place in the second half of Düsseldorf - Nürnberg](images/day30_moves_J03WPY.png)
+![The players who go to another place in the second half of Düsseldorf - Nürnberg](images/day30_moves_J03WPY.png)
 *Düsseldorf – Nürnberg, second half. Top: the team after each move, without the ball; the arrow begins at the old place. Bottom: where the player stands in every minute, and the line that is found. Pale = when it may also have been. [A local newspaper](https://www.ddorf-aktuell.de/2022/10/15/duesseldorf-heimniederlage-kraftlose-fortuna-verliert-01-00-gegen-den-1-fc-nuernberg/) writes in one sentence about three substitutes and about Karbownik's (8) move into the centre; the three came on at 17:32.*
 
 To find the moment of a change, the system looks back at the whole half. There is one value per minute, for example the width of a team, and through these values goes a line that stays level until something changes. Then it goes to a new level, in one step or on a slope. The line has to be near the values, and a minute with much play behind it pulls more than one with little. But every change has a price: with a step in every minute the line would meet all values and say nothing. So a change has to bring the line so much nearer that it is hardly luck. Of all lines the cheapest one is taken, distances and prices together. (For lines that only make steps, this is called PELT in the literature, [Killick et al., 2012](https://doi.org/10.1080/01621459.2012.737745). The library [ruptures](https://github.com/deepcharles/ruptures) finds the same steps in all halves that were compared.)
@@ -234,6 +234,29 @@ How good is that? In shuffled matches a team was made to change from a known min
 - **The second half remembers the first one.** The average of the first half stands in front of the second one like one more row. It counts for four minutes of play, as in [the normal](#what-is-normal-and-how-far-is-far). Nürnberg shows why. In its second half alone the best step has a strength of 20, far from the price of 34. Together with the first half, in which this team was 40 m wide without the ball from beginning to end, it is 38.
 - **Slow changes need patience.** When a whole team drops by 0.3 m per minute, that is found within 15 minutes in 45% of the matches and within 20 in 98%. By then it stands 6 m deeper. The [count](#does-it-last) needs longer: 58% after 20 minutes. With 0.2 m per minute it is 48% against 12%, and when a team gets narrower by 1% per minute, 24% against 5%.
 - **Two classic rules find as much, not more.** CUSUM ([Page, 1954](https://doi.org/10.1093/biomet/41.1-2.100)) is a money box for each direction: what a minute is beyond the usual goes in, and a usual minute takes something out. EWMA ([Roberts, 1959](https://doi.org/10.1080/00401706.1959.10489860)) is an average that forgets. Both were made for slow changes. Their limits were set so that all three rules are wrong about equally often, and then they find about the same number of slow changes. (CUSUM is a little better at small sudden ones: 3 m at once in 85% of the matches after 20 minutes, against 74%.) So it is not the rule that sets the limit, it is the few minutes of play. The engine keeps the line, because it also tells from when to when, and from what to what. And a second rule would be a second chance to be wrong.
+
+### A player seldom moves alone
+
+![When players go to another place, and three times a teammate who moves with somebody else](images/day33_company.png)
+*Top left: all moves that are clear without any help, and how far each of them is from the nearest event. The other three: the teams after a move, without the ball; the arrow begins at the old place. Orange = found only because a teammate moves, too.*
+
+Players drift for some minutes, and then they come back. So a move has to be very clear before it is believed: with a strength of 97, where a change of a team needs 34. But two things make it much more likely that a move is real, and there less is enough:
+
+- **Something happens in the same minute** that gives the coach a reason or a chance: a goal, a substitution of this team, a red card, or the end of a long stoppage. Of the 23 moves that are clear without any help, 12 come in the very minute of such an event. Anywhere else in the same halves it would be 4. So there a strength of 80 is enough. (A substitution of the opponents does not count. Only 1 of the 23 comes with one, and by luck it would be as many.)
+- **A teammate goes to another place.** Who leaves his place makes room for somebody else. So when one move is clear, the teammates are asked again, and at most two minutes from his a strength of 50 is enough. That finds six more moves in the seven matches. By luck it would be 0.4.
+
+The event only says that a move is more likely. It does not say when it was: the cheaper price only counts for a player whose positions alone put his move into that minute.
+
+![How soon a live match knows that one player has moved, and that two players have swapped their places](images/day33_sooner.png)
+*Shuffled matches in which somebody moves at a known moment, 280 for every line. Grey = without the two rules, blue = with them. When two players swap their places, both of them have to be known.*
+
+**What does it bring?** Moves are known sooner, and more of them. When two players swap their places in the minute of an event, a live match knows both after ten minutes in 77% of the matches instead of 53%, and at any other time in 86% instead of 67%. One player who goes 12 m somewhere else in the minute of an event is known by then in 52% instead of 36%. In the seven real matches 15 of the 23 moves are known one to ten minutes sooner than before, and none of them later.
+
+**What does it cost?** More chances to be wrong. In 7,000 shuffled matches (counted with a faster copy of the rule) a live match, which asks after every minute, sees a false move in 1 of 29, and without the two rules in 1 of 41. When the match is over it is 1 of 115 instead of 1 of 175.
+
+**And the metrics of a team?** For the width and the others the same was tried, and it is not in the engine. When both ways are wrong equally often, a lower price at events and a higher one everywhere else only moves the finds from one place to the other: a team that drops by 3 m at an event is known after ten minutes in 30% of the matches instead of 25%, and at any other time in 27% instead of 29%.
+
+`main.py` prints the score at every change and, when its moment is known to within five minutes, what else happens then: a goal, a card, a substitution. That one thing comes with another is worth a look. It is no proof of a reason.
 
 ### How exact, how often wrong, how much found
 
@@ -258,10 +281,10 @@ How good is that? In shuffled matches a team was made to change from a known min
 - *A wild minute is pulled in.* The ball flies over everybody, and for a minute nobody is near it. That is no change. So no minute counts for more than 3 usual distances from the middle one.
 - *The price is much higher.* Whoever looks at so many series finds a change in one of them by luck.
 
-**How often is it wrong?** The prices were chosen with [shuffled matches](#one-score-how-far-from-normal), in which nothing can have changed. In 2,100 of them, 300 of each of the seven, a team changes in 14 when the halves are over, and the game seems to move in 3. A player goes to another place in 3 of 700. Together that is 1 match of 80. A live match asks after every minute, so it has many more chances to be wrong. There it is a team in 1 match of 44, about as often as with [the count](#does-it-last), the game in 1 of 175 and a player in 1 of 50. In the stricter test, in which whole blocks of two minutes are shuffled for both teams together, a live match finds a change of a team in 1 match of 22. It finds more moves of the game (1 of 13) and of players (1 of 7), but many of these are real: in such a pack, a player who went to another place during the match stands on both places by turns.
+**How often is it wrong?** The prices were chosen with [shuffled matches](#one-score-how-far-from-normal), in which nothing can have changed. In 2,100 of them, 300 of each of the seven, a team changes in 14 when the halves are over, and the game seems to move in 3. A player goes to another place in 1 of 115. Together that is 1 match of 60. A live match asks after every minute, so it has many more chances to be wrong. There it is a team in 1 match of 44, about as often as with [the count](#does-it-last), the game in 1 of 175 and a player in 1 of 29. In the stricter test, in which whole blocks of two minutes are shuffled for both teams together, a live match finds a change of a team in 1 match of 22. It finds more moves of the game (1 of 13) and of players (1 of 6), but many of these are real: in such a pack, a player who went to another place during the match stands on both places by turns.
 
 ![How often a known change is found, by the count and by the line, and how far a player has to go](images/day30_known_changes.png)
-*Shuffled matches in which something changes at once at a known minute, 280 for every bar and every dot. Left: a change of a team. Grey = it is called [lasting](#does-it-last), blue = the line finds it, at most 5 minutes from the true moment. Right: a player who stands so many meters somewhere else from this minute on.*
+*Shuffled matches in which something changes at once at a known minute, 280 for every bar and every dot. Left: a change of a team. Grey = it is called [lasting](#does-it-last), blue = the line finds it, at most 5 minutes from the true moment. Right: a player who stands so many meters somewhere else from this minute on, [alone](#a-player-seldom-moves-alone).*
 
 **How much does it find?** Much more than the count, and small changes above all. When the whole team plays 3 m deeper, the count calls that lasting within 17 minutes in 35% of the matches, and the line finds it in 74%. For a back four that drops by 4 m it is 82% and 99%. The moment is good, too: half of these changes are found at the right minute, 9 of 10 at most three minutes off, and in 97% or more the true minute is among the possible ones. A player has to go rather far. With 10 m he is found within 17 minutes in 81% of the matches, with 8 m in 47%.
 
@@ -270,7 +293,7 @@ How good is that? In shuffled matches a team was made to change from a known min
 - *Many changes have no moment.* "Suddenly or little by little", somewhere in ten or twenty minutes: more is often not to be had from one half.
 - *A change needs some minutes after it.* Five minutes after the whole team has dropped by 5 m it is found in 72% of the matches, but with 3 m in 8%. The same is true for a change in the last minutes of a half.
 - *Only the metrics of a team remember the first half.* The place of a player begins anew after half-time. Who stands somewhere else then is found by the [comparison after it](#one-score-how-far-from-normal).
-- *When is not why.* The line does not know what happens around the game. A substitution in the same minute is worth a look, but it is no proof of a reason.
+- *When is not why.* What happens in the same minute need not be the reason.
 
 ## From match to match
 
