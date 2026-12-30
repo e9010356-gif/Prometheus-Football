@@ -69,16 +69,17 @@ def as_columns(values, play):
 def cheapest_line(apart, price, shortest=SHORTEST, first=SHORTEST):
     """The minutes at which the cheapest line makes its steps, with 0 in front of them and the last minute at the end.
 
-    apart: from misfits(); first: how many rows have to come before the first step. One is enough when the first row
-    stands for more than a minute (changes.py: the half before)
+    apart: from misfits(); price: one for all steps, or one for every number of rows that come before a step
+    first: how many rows have to come before the first step. One is enough when the first row stands for more than a
+           minute (changes.py: the half before)
     """
     # The best line up to every minute: its cost, and where its last level begins. It is made of a best line that ends
     # earlier and one more level, so that no other line has to be tried.
     length = len(apart) - 1
-    cost, level = apart[0].copy(), np.zeros(length + 1, dtype=int)
+    cost, level, prices = apart[0].copy(), np.zeros(length + 1, dtype=int), np.broadcast_to(price, length + 1)
     for end in range(first + shortest, length + 1):
         begins = slice(first, end - shortest + 1)
-        costs = cost[begins] + apart[begins, end] + price
+        costs = cost[begins] + apart[begins, end] + prices[begins]
         cheapest = costs.argmin()
         if costs[cheapest] < cost[end]:
             cost[end], level[end] = costs[cheapest], first + cheapest
@@ -96,7 +97,8 @@ def find_steps(values, play, price=None, shortest=SHORTEST):
             changes, a full minute of play strays by about 1. With several columns they all make their steps together
     play:   how many minutes of play are behind each value, one column for all or one for each. Where nothing was
             played, or the value is missing (NaN), a minute does not count
-    price:  how much better the line has to become with a step. None: usual_price()
+    price:  how much better the line has to become with a step. None: usual_price(). It can also be another one in every
+            minute: one price for each number of minutes that come before the step, from 0 to all of them
 
       minute            so many minutes come before the step
       earliest, latest  the first and the last minute at which it may have been
@@ -107,9 +109,9 @@ def find_steps(values, play, price=None, shortest=SHORTEST):
     borders = cheapest_line(apart, usual_price(values.shape[1]) if price is None else price, shortest, shortest)
     for before, step, after in zip(borders, borders[1:], borders[2:]):
         others = np.arange(before + shortest, after - shortest + 1)
-        costs = apart[before, others] + apart[others, after]
-        possible = others[costs <= costs.min() + DOUBT]
-        steps.append((step, possible[0], possible[-1], apart[before, after] - costs.min()))
+        costs, own = apart[before, others] + apart[others, after], apart[before, step] + apart[step, after]
+        possible = others[costs <= own + DOUBT]
+        steps.append((step, possible[0], possible[-1], apart[before, after] - own))
     columns = [("minute", int), ("earliest", int), ("latest", int), ("strength", float)]
     return pd.DataFrame(np.array(steps, dtype=columns))
 

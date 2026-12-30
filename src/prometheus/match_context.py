@@ -2,9 +2,9 @@
 
 When a team begins to play in another way, the first question is: what has just happened? This file
 puts everything that can change a game into one list, in time order, and tells for every frame who
-is ahead. It does not decide anything. The change detection will look closer after such a moment,
-and the report will name it next to a change. That one thing comes after another does not prove
-that it is the reason.
+is ahead. It does not decide anything. When a player goes to another place in such a minute, that needs
+less proof (changes.py), and the report names what happens next to a change. That one thing comes after
+another does not prove that it is the reason.
 
 The kinds of events in the list:
 
@@ -18,8 +18,10 @@ The kinds of events in the list:
                          Time for the coach to talk to his players
   half_time              the next half begins
 
-  context_events()  the list, with the score after every event
-  score_state()     the score in every frame, and what it means for each team
+  context_events()   the list, with the score after every event
+  chances()          the minutes in which a coach has a reason or a chance to change something (Day 33)
+  circumstances()    the score at a change, and what else happens then
+  score_state()      the score in every frame, and what it means for each team
 """
 import numpy as np
 import pandas as pd
@@ -33,6 +35,8 @@ from prometheus.time_windows import frames_in
 # all take 130 s or more, so the exact value does not matter.
 LONG_STOP = 120.0  # seconds
 SWAP = 60.0        # seconds: who goes off and who comes on belong together when they are at most this far apart
+FOR_BOTH = ["goal", "red_card", "player_off", "player_on", "long_stoppage", "half_time"]  # chances() of both teams
+WIDE = 5           # minutes: see circumstances()
 
 
 def score_state(events, table):
@@ -127,3 +131,40 @@ def context_events(match, events, state):
     for team in ("home", "away"):
         table[team] = ((table["kind"] == "goal") & (table["team"] == team)).cumsum()
     return table[["period", "frame", "timestamp", "kind", "team", "player_id", "replaced_id", "what", "home", "away"]]
+
+
+def chances(context, team, period):
+    """The minutes of a half in which a coach has a reason or a chance to change this team.
+
+    That is a goal, a red card, the end of a long stoppage, half-time, and a substitution of this team. When the
+    opponents bring on somebody, the team is not more likely to change than at any other time (checks/plot_company.py).
+
+    A change after 17 minutes and an event at 17:32: the averages know the moment of a change only to the minute, and
+    the one from 17:00 to 18:00 is half old and half new. So such an event stands for 17 and for 18.
+
+    context: from context_events(). None: nothing is known
+    """
+    if context is None:
+        return set()
+    own = context["kind"].isin(FOR_BOTH) | ((context["kind"] == "substitution") & (context["team"] == team))
+    minutes = context.loc[own & (context["period"] == period), "timestamp"] / 60
+    return {int(minute) for minute in [*np.floor(minutes), *np.ceil(minutes)]}
+
+
+def circumstances(context, period, minute, earliest=None, latest=None):
+    """The score at a change, and what else happens then, in words: "0-1", ["3 substitutions, home"].
+
+    minute: how many minutes of the half come before the change. A goal in the same minute counts in the score
+    earliest, latest: the first and the last minute at which it may have been, when that is not only this one. With more
+                      than WIDE minutes between them nothing is told: something always happens in so much time
+    """
+    clock = context["timestamp"] / 60
+    before = context[(context["period"] < period) | ((context["period"] == period) & (clock < minute + 1))]
+    home, away = before[["home", "away"]].iloc[-1] if len(before) else (0, 0)
+    earliest, latest = (minute, minute) if earliest is None else (earliest, latest)
+    here = context[(context["period"] == period) & (clock > earliest - 1) & (clock < latest + 1)
+                   & (latest - earliest <= WIDE)]
+    words = []
+    for (kind, team), same in here.fillna({"team": ""}).groupby(["kind", "team"], sort=False):
+        words += [f"{len(same)} substitutions, {team}"] if kind == "substitution" and len(same) > 1 else [*same["what"]]
+    return f"{home}-{away}", words

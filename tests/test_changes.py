@@ -8,10 +8,12 @@ import pandas as pd
 import pytest
 
 from hand_made import NAMES, SPOTS, a_table, players, swapped
-from prometheus.changes import (ENOUGH, FAR, PLAYER_PRICE, PLAYER_TABLE, PRICE, TABLE, both_levels, own_distances,
-                                own_strays, per_minute, player_moves, remembered, team_changes)
+from prometheus.changes import (ENOUGH, EVENT_PRICE, FAR, NEAR, PLAYER_NOISE, PLAYER_PRICE, PLAYER_TABLE, PRICE, TABLE,
+                                TEAMMATE_PRICE, both_levels, moves_in_half, own_distances, own_strays, per_minute,
+                                place_steps, player_moves, player_series, remembered, team_changes)
 from prometheus.lasting import PHASES
 from prometheus.normal_profile import METRICS, MINUTE_NOISE, REMEMBERED
+from prometheus.steps import find_steps
 
 
 def a_half(steps, minutes=40, period=1):
@@ -309,3 +311,141 @@ def test_one_phase_alone_can_be_clear_enough(phase):
     found = player_moves(*a_team([(20, SPOTS, NAMES), (20, SPOTS, swapped("h3", "h8"))], phases=[phase]))
     assert found[["player_id", "minute"]].to_numpy().tolist() == [["h3", 20], ["h8", 20]]
     assert found["now_ahead"].tolist() == pytest.approx([SPOTS[7][0], SPOTS[2][0]])
+
+
+# ---------------------------------------------------------------- a player seldom moves alone (Day 33)
+
+def some_go_ahead(steps, minutes=40):
+    """(seen, phases) of a home team in which some players go ahead. steps: {player: (after how many minutes, meters)}"""
+    borders, parts = sorted({0, minutes, *(minute for minute, _ in steps.values())}), []
+    for begin, end in zip(borders, borders[1:]):
+        spots = SPOTS.copy()
+        for player, (minute, meters) in steps.items():
+            spots[NAMES.index(player), 0] += meters * (begin >= minute)
+        parts.append((end - begin, spots, NAMES))
+    return a_team(parts)
+
+
+def brings(meters):
+    """How clear it is when a player goes so many meters ahead after 20 of 40 minutes."""
+    return sum(strength(meters / PLAYER_NOISE[phase][0], 1, PLAYER_TABLE) for phase in PHASES)
+
+
+def happens(seconds, kind="substitution", team="home"):
+    """A list of context_events() with one event in the first half."""
+    return pd.DataFrame({"period": [1], "timestamp": [seconds], "kind": [kind], "team": [team]})
+
+
+def who(found):
+    return found[["player_id", "minute"]].to_numpy().tolist()
+
+
+def test_in_the_minute_of_an_event_a_step_needs_less_proof():
+    assert brings(2.3) < EVENT_PRICE == 80 < brings(2.5) < PLAYER_PRICE
+    seen, phases = some_go_ahead({"h3": (20, 2.5)})
+    assert player_moves(seen, phases).empty
+    # He goes after 20 minutes, so the event has to be between 19:00 and 21:00.
+    for seconds, found in ((1141, True), (1200, True), (1259, True), (1140, False), (1260, False), (600, False)):
+        assert who(player_moves(seen, phases, happens(seconds))) == ([["h3", 20]] if found else [])
+    assert who(player_moves(seen, phases, happens(1210, "goal", "away"))) == [["h3", 20]]
+    assert player_moves(seen, phases, happens(1210, team="away")).empty          # a substitution of the opponents
+    assert player_moves(seen, phases, happens(1210).assign(period=2)).empty
+    assert player_moves(*some_go_ahead({"h3": (20, 2.3)}), happens(1210)).empty  # there is no change for nothing
+
+
+def test_an_event_pulls_no_step_to_its_minute():
+    # With the step one minute too late the line is still good enough for an event at 21:00. But the values say 20:00,
+    # so this event has nothing to do with it.
+    seen, phases = some_go_ahead({"h3": (20, 2.6)})
+    values, play = player_series({phase: seen["home", phase] for phase in PHASES}, 1, 40)["h3"]
+    prices = np.where(np.arange(41) == 21, EVENT_PRICE, PLAYER_PRICE)
+    own = own_distances(values / [meters for phase in PHASES for meters in PLAYER_NOISE[phase]], play, PLAYER_TABLE)
+    assert find_steps(own, play, prices)["minute"].tolist() == [21]
+    assert player_moves(seen, phases, happens(21 * 60)).empty
+    # And when he is clear without any help, his minute stays as it is.
+    assert who(player_moves(*some_go_ahead({"h3": (20, 3)}), happens(21 * 60))) == [["h3", 20]]
+
+
+def test_a_teammate_who_moves_is_company():
+    assert TEAMMATE_PRICE == 50 < brings(2.1) < EVENT_PRICE and brings(3) > PLAYER_PRICE and NEAR == 2
+    assert player_moves(*some_go_ahead({"h8": (20, 2.1)})).empty
+    for minute in range(16, 25):
+        found = who(player_moves(*some_go_ahead({"h3": (20, 3), "h8": (minute, 2.1)})))
+        assert sorted(found) == [["h3", 20]] + [["h8", minute]] * (18 <= minute <= 22)
+    assert who(player_moves(*some_go_ahead({"h3": (20, 3), "h8": (20, 1.8)}))) == [["h3", 20]]
+
+
+def test_who_needs_help_himself_is_no_company():
+    # Two of them beside each other, but nobody is clear alone.
+    assert player_moves(*some_go_ahead({"h3": (20, 2.1), "h8": (20, 2.1)})).empty
+    # The second one is only found beside h3. So he does not help the third one, who goes two minutes after him.
+    for second, third in (("h8", "h5"), ("h5", "h8")):
+        three = some_go_ahead({"h3": (20, 3), second: (22, 2.1), third: (24, 2.1)})
+        assert who(player_moves(*three)) == [["h3", 20], [second, 22]]
+    # But a step that an event makes clear is company for the others.
+    two = some_go_ahead({"h3": (20, 2.5), "h8": (21, 2.1)})
+    assert player_moves(*two).empty and who(player_moves(*two, happens(1190))) == [["h3", 20], ["h8", 21]]
+
+
+def test_nobody_is_his_own_company():
+    # One player who wanders about and goes twice to another place. Near his own clear steps a cheaper price would find
+    # other ones in some of these halves. But no teammate moves, so everything stays as it is.
+    usual, play, clear = [meters for phase in PHASES for meters in PLAYER_NOISE[phase]], np.full((40, 4), 0.3), 0
+    for seed in range(300):
+        rng = np.random.default_rng(seed)
+        values = 1.4 * rng.normal(size=(40, 4)) * usual
+        for minute in rng.integers(3, 38, size=2):
+            values[minute:] += rng.normal(scale=7, size=4)
+        alone = place_steps(values, play)
+        found = moves_in_half({"h3": (values, play)}).get("h3", alone.iloc[:0])
+        assert found["minute"].tolist() == alone["minute"].tolist()
+        clear += len(alone) > 0
+    assert clear > 150
+
+
+def test_a_player_of_the_opponents_is_no_company():
+    (home, phases), (away, other) = (some_go_ahead(steps) for steps in ({"h3": (20, 3)}, {"h8": (20, 2.1)}))
+    seen = home | {("away", phase): away["home", phase] for phase in PHASES}
+    found = player_moves(seen, phases | {"away": other["home"]})
+    assert found[["team", "player_id"]].to_numpy().tolist() == [["home", "h3"]]
+
+
+def test_an_event_and_a_teammate_at_different_times():
+    # h3 is clear alone. h8 has nothing to do with him, but there is an event in his minute.
+    two = some_go_ahead({"h3": (10, 3.3), "h8": (24, 2.6)})
+    assert who(player_moves(*two)) == [["h3", 10]]
+    assert who(player_moves(*two, happens(24 * 60 + 30))) == [["h3", 10], ["h8", 24]]
+
+
+def test_every_team_and_half_has_its_own_events():
+    seen, phases = some_go_ahead({"h3": (20, 2.5)})
+    seen = {("away", phase): rows.assign(period=2) for (_, phase), rows in seen.items()}
+    phases = {"away": {phase: table.assign(period=2) for phase, table in phases["home"].items()}}
+    for period, team, found in ((2, "away", [["h3", 20]]), (1, "away", []), (2, "home", [])):
+        assert who(player_moves(seen, phases, happens(1210, team=team).assign(period=period))) == found
+
+
+def test_only_the_ones_who_move_are_told():
+    seen, _ = some_go_ahead({"h3": (20, 3), "h8": (20, 2.1)})
+    series = player_series({phase: seen["home", phase] for phase in PHASES}, 1, 40)
+    assert len(series) == 10
+    moves = moves_in_half(series)
+    assert list(moves) == ["h3", "h8"] and [steps["minute"].tolist() for steps in moves.values()] == [[20], [20]]
+    assert list(moves_in_half(series, beside=PLAYER_PRICE)) == ["h3"]
+    early = {player: (values[:22], play[:22]) for player, (values, play) in series.items()}
+    assert moves_in_half(early) == {}                                             # nobody knows it after two minutes
+
+
+def test_the_lowest_price_counts():
+    seen, _ = some_go_ahead({"h3": (20, 2.1)})
+    values, play = player_series({phase: seen["home", phase] for phase in PHASES}, 1, 40)["h3"]
+    assert 50 < brings(2.1) < 80
+    for offers, found in (([(80, {20})], []), ([(50, {20})], [20]), ([(80, {20}), (50, {20})], [20]),
+                          ([(50, {20}), (80, {20})], [20]), ([(50, {19, 21}), (80, {20})], []), ([(50, set())], [])):
+        assert place_steps(values, play, offers=offers)["minute"].tolist() == found
+
+
+def test_with_one_price_nothing_else_matters():
+    seen, phases = some_go_ahead({"h3": (20, 3), "h8": (20, 2.5), "h5": (21, 2.1)})
+    assert who(player_moves(seen, phases, happens(1210))) == [["h3", 20], ["h8", 20], ["h5", 21]]
+    assert who(player_moves(seen, phases, happens(1210), event=PLAYER_PRICE, beside=PLAYER_PRICE)) == [["h3", 20]]

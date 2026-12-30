@@ -9,11 +9,11 @@ tell who has the ball and when the game is stopped, compare each team with and
 without the ball in open play, find its average places and who stands there,
 learn what is normal for it, compare its places with the earlier matches of the
 same club, tell how far from its normal it is through the match, how sure that
-is and whether it lasts, find out when it changes, suddenly or little by little,
-and which players go to another place then, follow its shape in the seconds after
-the ball changes hands, count passes, shots and goals, and list what happens
-around the game (goals, substitutions, cards). The next steps (one list of all
-changes, report) will plug in here.
+is and whether it lasts, list what happens around the game (goals, substitutions,
+cards), find out when a team changes, suddenly or little by little, which players
+go to another place then, and what happens in the same minute, follow its shape in
+the seconds after the ball changes hands, and count passes, shots and goals. The
+next steps (one list of all changes, report) will plug in here.
 """
 import math
 import sys
@@ -29,7 +29,7 @@ from prometheus.earlier import ANOTHER, earlier_matches, whole_match
 from prometheus.event_metrics import half_totals, pressing
 from prometheus.event_windows import around, average, change
 from prometheus.lasting import LASTS, WORDS, episodes, reasons_for
-from prometheus.match_context import context_events, score_state
+from prometheus.match_context import circumstances, context_events, score_state
 from prometheus.matches import find, load
 from prometheus.normal_profile import (RANGE, START, compare, match_normals, places_apart, save_normals,
                                        usual_distance)
@@ -202,10 +202,12 @@ def when_in_words(one, minutes):
             + {None: "", "": ", suddenly or little by little"}.get(pace, f", {pace}"))
 
 
-def print_changes(changes, moves, minutes):
-    """Print every change in time order: when it was, or may have been, and what is different since then.
+def print_changes(changes, moves, minutes, context):
+    """Print every change in time order: when it was, or may have been, the score, what is different since then, and what
+    else happens at the same time.
 
     changes: from team_changes(), moves: from player_moves(), minutes: {period: how long it is}
+    context: from context_events()
     """
     lines = []
     for one in changes.itertuples():
@@ -216,7 +218,10 @@ def print_changes(changes, moves, minutes):
     for one in moves.itertuples():
         lines.append((one, f"{called(one.player_id)} goes {move_in_words(one)}"))
     for one, what in sorted(lines, key=lambda line: (line[0].period, line[0].minute, line[0].team)):
-        print(f"  {one.team}, period {one.period}, {when_in_words(one, minutes[one.period])}: {what}")
+        score, here = circumstances(context, one.period, one.minute, one.earliest, one.latest)
+        print(f"  {one.team}, period {one.period}, {when_in_words(one, minutes[one.period])}, at {score}: {what}")
+        if here:
+            print(f"       at the same time: {'; '.join(here)}")
     if not lines:
         print("  nothing")
 
@@ -357,9 +362,10 @@ def main(name):
     print_episodes(scores)
 
     print("\nWhen does it change? A line through the averages of every minute that leaves its level as seldom as "
-          "possible, in a\nstep or on a slope. A change as clear as these comes by luck in 1 match of about 80:")
-    lengths = tables["home"].groupby("period")["timestamp"].max() / 60
-    print_changes(team_changes(phases), player_moves(seen, phases), lengths)
+          "possible, in a\nstep or on a slope. A player needs less proof beside a teammate who moves, and in the minute "
+          "of a goal or of a\nsubstitution of his team. Such changes come by luck in 1 match of about 60:")
+    context, lengths = context_events(match, events, state), tables["home"].groupby("period")["timestamp"].max() / 60
+    print_changes(team_changes(phases), player_moves(seen, phases, context), lengths, context)
 
     print("\nWhat is different after half-time: the whole second half against the whole first one, 1 = the edge\n"
           f"(- = less than {ENOUGH} min of play at the same score, no answer):")
@@ -416,7 +422,7 @@ def main(name):
               + f", nearest player to the ball {nearest.iloc[0]:.1f} -> {nearest.iloc[-1]:.1f} m")
 
     print("\nWhat happens around the game, with the score after it:")
-    for event in context_events(match, events, state).itertuples():
+    for event in context.itertuples():
         print(f"  {event.home}-{event.away} at period {event.period}, {mmss(event.timestamp)}: {event.what}")
 
     lasts = score["home_state"].value_counts() / frames_in(tables["home"], 1)

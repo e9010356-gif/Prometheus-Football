@@ -40,6 +40,25 @@ def test_a_step_has_to_bring_more_than_its_price():
     assert find_steps(six, np.ones(6))["minute"].tolist() == [3] and find_steps(six[:5], np.ones(5)).empty
 
 
+def test_every_minute_can_have_a_price_of_its_own():
+    # 10 minutes before and 10 after: 1.2² · 5 = 7.2. That is too little everywhere, but not where a step costs 7.
+    values, prices = a_step(10, 10, 1.2), np.full(21, usual_price(1))
+    assert find_steps(values, np.ones(20), prices).empty
+    prices[10] = 7
+    step, = find_steps(values, np.ones(20), prices).itertuples()
+    assert step.minute == 10 and step.strength == pytest.approx(7.2)
+    # One minute too early it brings less: one of eleven values is off, and that takes away 1.2² · 10 / 11.
+    prices[9:11] = 5, 8
+    step, = find_steps(values, np.ones(20), prices).itertuples()
+    assert step.minute == 9 and step.strength == pytest.approx(7.2 - 1.44 * 10 / 11)
+    assert step.earliest <= 9 < 10 < step.latest                            # the price says nothing about the moment
+    # A larger step brings 3² · 5 = 45, and 8.2 less at that minute. When only this one is cheap, it is still possible.
+    assert rows(find_steps(a_step(10, 10, 3), np.ones(20), np.where(np.arange(21) == 9, 20, 40))) == [(9, 8, 12)]
+    # With the same price everywhere it is the search with one price.
+    noise = np.random.default_rng(7).normal(size=40) + a_step(15, 25, 2)
+    pd.testing.assert_frame_equal(find_steps(noise, np.ones(40), np.full(41, 6.0)), find_steps(noise, np.ones(40), 6))
+
+
 def test_the_strength_is_what_a_step_brings():
     # 9 minutes before and 5 after: d² · 45/14. There and back, 10 and 5 and 10 minutes: every step alone d² · 50/15.
     assert find_steps(a_step(9, 5, 3), np.ones(14))["strength"].tolist() == pytest.approx([9 * 45 / 14])

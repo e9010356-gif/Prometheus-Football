@@ -26,20 +26,29 @@ def test_the_changes_are_printed_in_time_order(capsys):
              "now_without": 31.9}
     line = {"team": "away", "kind": "game", "minute": 30.0, "pace": "suddenly", "metric": "line_height", "also": [],
             "was_with": float("nan"), "now_with": 50.0, "was_without": 30.0, "now_without": 44.0}
-    move = {"team": "home", "player_id": "5 C. Klarer", "minute": 35, "meters": 32.4, "was_ahead": -13.0,
-            "was_left": 5.0, "now_ahead": 20.0, "now_left": 3.0}
+    move = {"team": "home", "player_id": "5 C. Klarer", "minute": 35, "earliest": 35, "latest": 35, "meters": 32.4,
+            "was_ahead": -13.0, "was_left": 5.0, "now_ahead": 20.0, "now_left": 3.0}
+    context = pd.DataFrame([(1, 600.0, "goal", "away", "goal, away (a9)", 0, 1),
+                            (2, 2090.0, "substitution", "home", "substitution, home (h12 for h2)", 0, 1),
+                            (2, 2165.0, "goal", "home", "goal, home (h12)", 1, 1)],
+                           columns=["period", "timestamp", "kind", "team", "what", "home", "away"])
     main.print_changes(pd.DataFrame([width | when, when | line]),
-                       pd.DataFrame([move | when | {"earliest": 35, "latest": 35}]), {2: 48.3})
+                       pd.DataFrame([when | move]).drop(columns=["begin", "end"]), {2: 48.3}, context)
     assert capsys.readouterr().out.splitlines() == [
-        "  away, period 2, 30:00 (possible from 24:00 to 37:00), suddenly: the game is played in another place",
+        "  away, period 2, 30:00 (possible from 24:00 to 37:00), suddenly, at 0-1: the game is played in another place",
         "       Back line from own goal: 30.0 m -> 44.0 m without the ball",
-        "  home, period 2, 35:00: 5 C. Klarer goes from back to front, 32 m",
-        "  home, period 2, 36:30 (possible from 24:00 to 37:00), suddenly or little by little: the team plays in "
+        "  home, period 2, 35:00, at 0-1: 5 C. Klarer goes from back to front, 32 m",
+        "       at the same time: substitution, home (h12 for h2)",
+        "  home, period 2, 36:30 (possible from 24:00 to 37:00), suddenly or little by little, at 1-1: the team plays in "
         "another way",
         "       Width: 47.6 m -> 39.1 m with the ball, 40.6 m -> 31.9 m without the ball; also Hull area, Depth"]
     nothing = pd.DataFrame(columns=["team"])
-    main.print_changes(nothing, nothing, {})
+    main.print_changes(nothing, nothing, {}, context)
     assert capsys.readouterr().out == "  nothing\n"
+    # When it is known better when the width changes, it is also told what else happens then.
+    main.print_changes(pd.DataFrame([width | when | {"earliest": 35.5}]), nothing, {2: 48.3}, context)
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "       at the same time: substitution, home (h12 for h2); goal, home (h12)")
 
 
 @pytest.mark.parametrize("end, words", [(42, "42:00"), (49, "the end")])

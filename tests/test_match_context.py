@@ -8,7 +8,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from prometheus.match_context import context_events, long_stoppages, score_state, substitutions
+from prometheus.match_context import (WIDE, chances, circumstances, context_events, long_stoppages, score_state,
+                                      substitutions)
 from prometheus.schema import BALL, COLUMNS, EVENT_COLUMNS, validate, validate_events
 
 HALF = 300
@@ -198,3 +199,54 @@ def test_a_live_match_gives_the_same_list(everything):
         so_far = context_events(match[match["frame"] <= now], events[events["frame"] <= now], state.loc[:now])
         sure = whole["frame"] < now                          # one frame later it is sure that the other player is gone
         assert so_far.iloc[:sure.sum()].fillna("").to_numpy().tolist() == whole[sure].fillna("").to_numpy().tolist()
+
+
+# ---------------------------------------------------------------- next to a change (Day 33)
+
+def test_when_a_coach_has_a_reason_or_a_chance(everything):
+    # First half: goal at 0:50, yellow card at 0:55, home substitution at 3:00. An event between two full minutes
+    # stands for both of them, because the change may be found after the one or after the other.
+    table = context_events(*everything)
+    assert chances(table, "home", 1) == {0, 1, 3}
+    assert chances(table, "away", 1) == {0, 1}                       # the opponents bring on somebody: no reason
+    # Second half: it begins, goal at 1:40, red card at 1:58, he is off at 2:00, the game goes on at 4:30 with a goal.
+    assert chances(table, "home", 2) == chances(table, "away", 2) == {0, 1, 2, 4, 5}
+    assert chances(table, "home", 3) == chances(None, "home", 1) == set()
+
+
+@pytest.mark.parametrize("kind, both, own", [
+    ("goal", True, True), ("red_card", True, True), ("player_off", True, True), ("player_on", True, True),
+    ("long_stoppage", True, True), ("half_time", True, True), ("substitution", False, True), ("yellow_card", False, False)])
+def test_what_can_change_both_teams_and_what_only_one(kind, both, own):
+    table = pd.DataFrame({"period": [2], "timestamp": [605.0], "kind": [kind], "team": ["away"]})
+    assert chances(table, "away", 2) == ({10, 11} if own else set())
+    assert chances(table, "home", 2) == ({10, 11} if both else set())
+    assert chances(table, "away", 1) == set()
+    assert chances(table.assign(timestamp=600.0), "away", 2) == ({10} if own else set())
+
+
+def test_the_score_at_a_change_and_what_else_happens(everything):
+    table = context_events(*everything)
+    assert circumstances(table, 1, 0) == ("1-0", ["goal, home (h1)", "yellow card, away (a2)"])
+    assert circumstances(table, 1, 2) == ("1-0", [])                 # the substitution comes a whole minute later
+    assert circumstances(table, 1, 3) == ("1-0", ["substitution, home (h12 for h2)"])
+    assert circumstances(table, 2, 0)[0] == "1-0"
+    assert circumstances(table, 2, 3) == circumstances(table, 2, 3.5) == ("1-1", [])
+    assert circumstances(table, 2, 4) == ("1-2", ["end of a long stoppage (02:06)", "goal, away (a1)"])
+    # It may have been at any time from 1:00 to 3:00. When that is more than five minutes, nothing is told.
+    everything_then = ["goal, home (h1)", "yellow card, away (a2)", "substitution, home (h12 for h2)"]
+    assert WIDE == 5 and circumstances(table, 1, 2, 1, 3) == ("1-0", everything_then)
+    assert circumstances(table, 1, 2, 1, 6) == ("1-0", everything_then)
+    assert circumstances(table, 1, 3, 1, 6.5) == ("1-0", [])
+    assert circumstances(table.iloc[:1], 2, 3) == ("1-0", []) and circumstances(table.iloc[:0], 2, 3) == ("0-0", [])
+
+
+def test_several_substitutions_are_told_in_a_few_words():
+    match = a_match(h1=(1, 120), h2=(1, 125), h12=(125, 600), h13=(120, 600), a3=(1, 121), a12=(121, 600))
+    table = context_events(match, the_events(), stopped_from(match))
+    assert circumstances(table, 1, 2) == ("0-0", ["2 substitutions, home", "substitution, away (a12 for a3)"])
+    # Two goals are more than a number: it is told who scores.
+    goals = pd.DataFrame([(1, 600.0, "goal", "home", "goal, home (h9)", 1, 0),
+                          (1, 650.0, "goal", "home", "goal, home (h10)", 2, 0)],
+                         columns=["period", "timestamp", "kind", "team", "what", "home", "away"])
+    assert circumstances(goals, 1, 10) == ("2-0", ["goal, home (h9)", "goal, home (h10)"])

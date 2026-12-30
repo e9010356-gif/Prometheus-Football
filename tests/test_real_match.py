@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from prometheus.changes import player_moves, team_changes
+from prometheus.changes import PLAYER_PRICE, player_moves, team_changes
 from prometheus.deviation import WHERE, by_kind, deviation, farthest, runs_outside, typical, whole_halves
 from prometheus.display import mmss, reason
 from prometheus.event_metrics import half_totals, pressing, score_timeline
@@ -635,14 +635,19 @@ def test_a_live_match_has_the_same_scores(real_phases, real_looks, real_scores):
 
 # ---------------------------------------------------------------- when it changes (Day 30)
 
-def test_the_players_who_go_to_another_place(real_looks, real_phases):
-    found = player_moves(real_looks, real_phases)
+def test_the_players_who_go_to_another_place(real_looks, real_phases, real_context):
+    found = player_moves(real_looks, real_phases, real_context)
     assert found[["team", "player_id", "period", "earliest", "latest"]].to_numpy().tolist() == [
         ["home", "Player7", 1, 26, 31],    # the right back is hurt at 25:39, the game goes on at 28:19: 7 takes his place
-        ["away", "Player17", 1, 40, 40],   # the change of tactics at 40:03, without a substitution ...
-        ["away", "Player18", 1, 41, 42],   # ... and what follows after the next stoppage
+        ["away", "Player16", 1, 37, 40],   # the change of tactics at 40:03, without a substitution. The centre-back
+        ["away", "Player17", 1, 40, 40],   # beside 17 moves a little, 17 goes to the other side,
+        ["away", "Player22", 1, 33, 43],   # 22 drops back into the place that he leaves,
+        ["away", "Player18", 1, 41, 42],   # and 18 follows after the next stoppage
         ["home", "Player5", 2, 26, 29]]    # a home substitution at 26:23
-    assert found["meters"].round().tolist() == [21, 28, 37, 16]
+    assert found["meters"].round().tolist() == [21, 5, 28, 9, 37, 16]
+    # Only four of them are clear without any company.
+    alone = player_moves(real_looks, real_phases, event=PLAYER_PRICE, beside=PLAYER_PRICE)
+    assert alone["player_id"].tolist() == ["Player7", "Player17", "Player18", "Player5"]
 
 
 def test_no_metric_of_the_teams_changes(real_phases):
@@ -662,8 +667,8 @@ def test_a_live_match_sees_a_move_soon(real_looks, real_phases):
     def so_far(rows, minute):
         return rows[(rows["period"] == 1) & (rows["timestamp"] <= 60 * minute)]
 
-    known = [minute for minute in range(41, 47) if "Player17" in player_moves(
+    known = {minute: player_moves(
         {key: so_far(rows, minute) for key, rows in real_looks.items()},
         {team: {phase: so_far(table, minute) for phase, table in split.items()}
-         for team, split in real_phases.items()})["player_id"].tolist()]
-    assert known == [45, 46]
+         for team, split in real_phases.items()}).query("team == 'away'")["player_id"].tolist() for minute in range(43, 47)}
+    assert known == {43: [], 44: [], 45: ["Player17"], 46: ["Player16", "Player17", "Player22", "Player18"]}

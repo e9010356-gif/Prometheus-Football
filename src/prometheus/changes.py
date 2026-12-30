@@ -1,4 +1,4 @@
-"""When does a team change, and what? (Day 30) Suddenly, or little by little? (Day 31)
+"""When does a team change, and what? (Day 30) Suddenly, or little by little? (Day 31) And who changes with it? (Day 33)
 
 steps.py finds the changes of one series. Here it gets the real ones, with one value per minute of a half:
 
@@ -21,18 +21,27 @@ A real series is wilder than a made-up one, and two things make up for that (own
   2. A wild minute is pulled in. The ball flies over everybody, and for a minute nobody is near it: that is no change.
 
 And whoever looks at so many series finds a change in one of them by luck. So the prices are far higher here than for a
-single series. They come from the seven matches, shuffled so that nothing can have changed in them (shuffle.py). There a
-team changes in 1 match of 44 and a player in 1 of 50 when a live match asks again after every minute. When the halves
-are over, any change at all is found in 1 match of 80 (checks/plot_changes.py).
+single series. They come from the seven matches, shuffled so that nothing can have changed in them (shuffle.py,
+checks/plot_changes.py and plot_company.py).
+
+But a player seldom goes to another place out of nothing. With company his step needs less proof (moves_in_half):
+
+  1. Something happens in the same minute that gives his coach a reason or a chance: a goal, a substitution ...
+     (match_context.chances). Half of all clear steps are there, in a seventh of the time.
+  2. A teammate goes to another place, and that is clear without him. Who leaves his place makes room for somebody else.
+
+For the metrics of a team the first one was tried, too. It lost as many changes elsewhere as it found there.
 
   metric_series(), player_series()  one half of a match -> one row per minute
   remembered()                      one half as the row in front of the next one
   metric_changes(), place_steps()   the changes of one of these series
+  moves_in_half()                   the steps of all players of a team: everybody alone, and then beside each other
 """
 import numpy as np
 import pandas as pd
 
 from prometheus.lasting import PHASES, REASONS
+from prometheus.match_context import chances
 from prometheus.normal_profile import METRICS, MINUTE_NOISE, REMEMBERED, Play
 from prometheus.places import FROM_CENTRE
 from prometheus.steps import SHORTEST, find_changes, find_steps
@@ -40,6 +49,9 @@ from prometheus.time_windows import milliseconds, rows_until
 
 PRICE = 34         # of a change in a metric of a team
 PLAYER_PRICE = 97  # and in the place of a player. Players swap places all the time, and then they swap back
+EVENT_PRICE = 80   # the same in a minute that gives the coach a reason or a chance
+TEAMMATE_PRICE = 50  # the same when a teammate goes to another place, at most NEAR minutes from this one
+NEAR = 2
 # How far the average place of a player in one minute of play usually strays, in meters: (ahead, left). Measured like
 # own_distances() does it, in all halves of the seven matches together.
 PLAYER_NOISE = {"with": (2.1, 2.6), "without": (1.9, 2.1)}
@@ -166,10 +178,40 @@ def metric_changes(metric, values, play, before=None, price=PRICE):
             for a, b, one in zip(froms, tos, changes)]
 
 
-def place_steps(values, play, price=PLAYER_PRICE):
-    """The steps of the place of a player. values, play: from player_series(), or the first minutes of them."""
+def place_steps(values, play, price=PLAYER_PRICE, offers=()):
+    """The steps of the place of a player. values, play: from player_series(), or the first minutes of them.
+
+    offers: [(lower price, the minutes in which a step has company)]
+
+    The company does not say when he moved, only the values do. So a lower price only counts in a minute in which he
+    would make a step anyway if every minute was that cheap. No other step is pulled to it.
+    """
     usual = [meters for phase in PHASES for meters in PLAYER_NOISE[phase]]
-    return find_steps(own_distances(values / usual, play, PLAYER_TABLE), play, price)
+    own, prices = own_distances(values / usual, play, PLAYER_TABLE), np.full(len(values) + 1, float(price))
+    for lower, company in offers:
+        for minute in find_steps(own, play, lower)["minute"] if company and lower < price else ():
+            if minute in company:
+                prices[minute] = min(prices[minute], lower)
+    return find_steps(own, play, prices)
+
+
+def moves_in_half(series, events=(), price=PLAYER_PRICE, event=EVENT_PRICE, beside=TEAMMATE_PRICE):
+    """The steps of every player of a team who makes one in this half: {player: place_steps()}.
+
+    series: from player_series(), or the first minutes of it; events: the minutes from match_context.chances()
+    price, event, beside: of a step that comes alone, in one of these minutes, and next to a teammate. With one price
+                          for all three it does not matter what else happens
+    """
+    offers = [(event, events)]
+    alone = {player: place_steps(*one, price, offers) for player, one in series.items()}
+    moves = {}
+    for player, one in series.items():
+        with_him = {minute + near for mate, steps in alone.items() if mate != player
+                    for minute in steps["minute"] for near in range(-NEAR, NEAR + 1)}
+        steps = place_steps(*one, price, [*offers, (beside, with_him)]) if with_him else alone[player]
+        if len(steps):
+            moves[player] = steps
+    return moves
 
 
 def before_and_after(steps, values, play):
@@ -239,15 +281,16 @@ def together(found):
     return changes
 
 
-def player_moves(seen, phases, price=PLAYER_PRICE):
+def player_moves(seen, phases, context=None, **prices):
     """Every player who goes to another place in his team and stays there: one row for each, in time order.
 
     seen: the rows of looks(), {(team, phase): rows}; phases: from phase_tables(), for the length of each half
+    context: from context_events(). Without it nobody knows what happens around the game; prices: of moves_in_half()
 
       team, player_id   who it is
       period, minute    the half, and how many minutes of it come before the move
       earliest, latest  the first and the last minute at which it may have been
-      strength          how clear it is: more than the price
+      strength          how clear it is: more than its price
       meters            how far it is from the old place to the new one
       was_ahead, was_left, now_ahead, now_left    both places without the ball, measured from the centre of the team.
                         With the ball when there is too little play without it
@@ -257,8 +300,8 @@ def player_moves(seen, phases, price=PLAYER_PRICE):
         for period, clock in split["with"].groupby("period")["timestamp"]:
             series = player_series({phase: seen[team, phase] for phase in PHASES}, period,
                                    int(np.ceil(clock.max() / 60)))
-            for player, (values, play) in series.items():
-                steps = place_steps(values, play, price)
+            for player, steps in moves_in_half(series, chances(context, team, period), **prices).items():
+                values, play = series[player]
                 borders = [0, *steps["minute"], len(values)]
                 for step, (was, now), a, c in zip(steps.itertuples(index=False), before_and_after(steps, values, play),
                                                   borders, borders[2:]):

@@ -69,14 +69,17 @@ def nuernberg():
 
 def test_the_players_who_go_to_another_place_against_nuernberg(nuernberg):
     # "... moving Karbownik into the centre" (ddorf-aktuell.de, 15 October 2022, about the Düsseldorf substitutions).
-    # They come at 17:32. And at the end, 0-1 down, a centre-back goes up front.
+    # They come at 17:32. And at the end, 0-1 down, a centre-back goes up front, and a midfielder drops into his place.
     match, phases = nuernberg
     seen = {(team, phase): looks(turn(match, attack_direction(match, team)), table, team)
             for team in TEAMS for phase, table in phases[team].items()}
     found = player_moves(seen, phases)
     assert found[["team", "player_id", "period", "earliest", "latest"]].to_numpy().tolist() == [
-        ["home", "8 M. Karbownik", 2, 17, 18], ["away", "36 L. Schleimer", 2, 33, 33], ["home", "5 C. Klarer", 2, 44, 44]]
-    assert found["was_ahead"].iloc[2] < -10 and found["now_ahead"].iloc[2] > 15
+        ["home", "8 M. Karbownik", 2, 17, 18], ["away", "36 L. Schleimer", 2, 33, 33],
+        ["away", "4 James Lawrence", 2, 29, 35], ["home", "31 M. Sobottka", 2, 44, 44], ["home", "5 C. Klarer", 2, 44, 44]]
+    sobottka, klarer = found.iloc[3], found.iloc[4]
+    assert klarer["was_ahead"] < -10 and klarer["now_ahead"] > 15
+    assert sobottka["was_ahead"] > -5 and sobottka["now_ahead"] == pytest.approx(klarer["was_ahead"], abs=3)
 
 
 def test_nuernberg_closes_up_in_the_second_half(nuernberg):
