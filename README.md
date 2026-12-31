@@ -135,6 +135,11 @@ The match was played again, seen by cameras that follow the ball and show only a
    ![Every change of the match Düsseldorf - Rostock in one list, next to the clock of the match](docs/images/day34_list_J03WOY.png)
    *Düsseldorf – Rostock 3–1. Dot = when it was, black mark = when a live match knows it. The 2–1 is the goal of number 34.*
 
+   How small may a change be? To find out, changes that were never there were put into the seven matches, 56 times for every size. In 9 of 10 real matches the list has a whole team that drops back by 3.4 m, a back four that does so by 4.5 m, or a player who goes 14 m somewhere else. A back line that creeps back by 20 or 30 cm per minute was found every time. But most changes of less than 2 m stay hidden: normal play moves as much.
+
+   ![What if a back line had crept back by 30 cm per minute?](docs/images/day36_creeping_back.png)
+   *What if? From the 60th minute on the back four of Düsseldorf creeps back by 30 cm per minute. Left: the last ten minutes, and where these four really stood. Right: the distance from the back line to the opponents, one dot per minute, and what the system makes of it.*
+
 9. *Next:* write a **report** with the evidence.
 
 It is made to run during a match: played as if it were live, a recording gives the same numbers, and every number is there at most 8 s later. (A change takes some minutes: before that it could be luck.) Every rule in detail: **[docs/how-it-works.md](docs/how-it-works.md)**
@@ -150,12 +155,12 @@ It is made to run during a match: played as if it were live, a recording gives t
 
 | version | input | |
 |---|---|---|
-| **V0** | open tracking and event data: the core engine | **now: week 5 of 6** |
+| **V0** | open tracking and event data: the core engine | **now: week 6 of 6** |
 | V1 | video of a fixed wide-angle tactical camera | planned |
 | V2 | phone camera, for lower leagues and academies | planned |
 | V3 | TV broadcast, wide shots only | planned |
 
-Done in V0: reading, sorting, measuring, comparing, the normal profile of each half with and without the ball, the deviation score through the match, what is behind it, how sure it is, whether it lasts, when it changes, suddenly or little by little, who goes to another place then and who goes with him, what changes at half-time, how a team stands in its earlier matches, and one list of all changes. All limits are set with seven matches; two more Bundesliga matches stay closed until the last test before the release. Next: evidence report.
+Done in V0: reading, sorting, measuring, comparing, the normal profile of each half with and without the ball, the deviation score through the match, what is behind it, how sure it is, whether it lasts, when it changes, suddenly or little by little, who goes to another place then and who goes with him, what changes at half-time, how a team stands in its earlier matches, one list of all changes, and how small a change it finds. All limits are set with seven matches; two more Bundesliga matches stay closed until the last test before the release. Next: evidence report.
 
 ## Quick start
 
