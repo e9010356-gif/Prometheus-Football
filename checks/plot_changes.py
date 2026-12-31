@@ -31,7 +31,7 @@ import pandas as pd
 from plot_lasting import CHANGES, FROM, from_then_on, in_another_way, measure, what_to_do
 
 from prometheus.changes import (KINDS, PLAYER_PRICE, metric_changes, metric_series, moves_in_half, place_steps,
-                                player_moves, player_series, remembered, since_last_step, team_changes)
+                                player_moves, player_series, since_last_change, since_last_step, team_changes)
 from prometheus.display import called, move_in_words
 from prometheus.drawing import draw_places, save, show
 from prometheus.lasting import PHASES
@@ -70,7 +70,7 @@ def tables(series, minute=np.inf):
 # ---------------------------------------------------------------- how good is the rule?
 
 def changes_in(series):
-    """Who changes in this match, at the end of a half and at any time: two sets of "team", "game" and "player"."""
+    """Who changes in this match, at the end of a half and at any time: two sets of "player" and of KINDS."""
     at_the_end, live = set(), set()
     for team in TEAMS:
         split, rows = ({phase: series[team, phase][part] for phase in PHASES} for part in (0, 1))
@@ -88,7 +88,8 @@ def changes_in(series):
                         now.add("player")
                 live |= now
             at_the_end |= now
-            before = {metric: remembered(*one) for metric, one in metrics.items()}
+            before = since_last_change(metrics, {metric: metric_changes(metric, *one, before.get(metric))
+                                                 for metric, one in metrics.items()})
             places_before = since_last_step(players, moves_in_half(players, **ALONE))
     return at_the_end, live
 
@@ -132,7 +133,7 @@ def known_changes(match, owner, state, series, times, rng):
                 half = from_then_on(usual, changed, begin, 100, rng)
 
                 def steps_until(minute):
-                    return team_changes(tables(half, minute)[0]).query("kind == 'team'")
+                    return team_changes(tables(half, minute)[0]).query("kind != 'game'")
 
                 found[name].append(when_found(steps_until, begin))
     return found
@@ -164,8 +165,8 @@ def known_moves(series, times, rng):
 def print_tests(false, known, moved):
     print("\nNothing can have changed. Who does anyway, at the end of a half, and when a live match asks after every "
           "minute?")
-    names = {"a team plays in another way": {"team"}, "the game is played in another place": {"game"},
-             "a player goes to another place": {"player"}, "any of them": {"team", "game", "player"}}
+    names = {"a team plays in another way": {"team", "both"}, "the game is played in another place": {"game"},
+             "a player goes to another place": {"player"}, "any of them": {"player", *KINDS}}
     for how, seen in false.items():
         print(f"  {how}, {len(seen)} matches:")
         for name, who in names.items():

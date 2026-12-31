@@ -1,5 +1,6 @@
 """main.py only measures and prints."""
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -10,6 +11,59 @@ import main
 from hand_made import a_team
 from prometheus.change_list import Entry
 from prometheus.normal_profile import match_normals
+from small_match import NAME, small_match
+
+
+def test_the_whole_program(capsys, monkeypatch, tmp_path):
+    # From the positions to the list, for a match that is made up (small_match.py). Everybody knows what happens in it.
+    monkeypatch.setattr(main, "load", lambda name: small_match())
+    monkeypatch.chdir(tmp_path)
+    main.main(NAME)
+    lines = capsys.readouterr().out.splitlines()
+
+    def after(words):
+        return lines.index(next(line for line in lines if line.startswith(words))) + 1
+
+    begin = after("  1. ") - 1
+    assert lines[begin:lines.index("", begin)] == [
+        # Without the substitution in the same minute this would not be clear enough.
+        "  1. home, period 1, 25:00 (possible from 24:00 to 25:00), at 0-0: h7 goes 3 m up the pitch",
+        "       at the same time: substitution, home (h13 for h3)",
+        "       confidence medium, known at 38:00",
+        "  2. away, at half-time, at 0-0: the team stands in another way",
+        "       The ten places: moved by 4.3 m with the ball, 3.7 m without it",
+        "       a2 goes from back to back right, 11 m",
+        "       a5 goes from middle to back, 15 m",
+        "       a1 goes from back to middle left, 14 m",
+        "       a8 goes from middle right to middle, 14 m",
+        "       confidence high, known at period 2, 3:00",
+        # It is the home team that creeps back, but both of them see it.
+        "  3. both teams, period 2, little by little from about 12:00 to the end, at 0-1: the teams play farther apart",
+        "       Back line to opponents, home: 26.9 m -> 32.5 m with the ball, 27.1 m -> 32.6 m without the ball",
+        "       Back line to opponents, away: 26.4 m -> 31.3 m with the ball, 26.1 m -> 31.7 m without the ball",
+        "       away is not as usual from 26:00 to 40:00, 29 points: it lasts",
+        "       home is not as usual from 27:00 to 40:00, 26 points: it lasts",
+        "       confidence high, known at 28:00"]
+    # The new places of the away team are its normal from then on. So it is as usual until the teams play farther apart.
+    outside = [line.split() for line in lines if line.startswith(("away with the ball, P2", "away without the ball, P2"))]
+    assert [int(words[words.index("of") - 1]) for words in outside] == [15, 14]
+    # And nothing of the old ones is remembered, so its normal is less sure than that of the home team.
+    home, away = ([float(one) for one in re.findall(r"\+/- (\S+)", lines[after(team) + 5])] for team in (
+        "home                                         with P1", "away                                         with P1"))
+    assert away[1] > home[1] and away[3] > home[3]
+    assert (tmp_path / "profiles" / f"{NAME}.json").exists()
+    assert "  0-1 at period 2, 10:00: goal, away (a5)" in lines
+
+
+@pytest.mark.parametrize("broken, problem", [
+    ({"positions": lambda rows: rows.assign(confidence=2.0)}, "confidence must be between"),
+    ({"events": lambda events: events.iloc[::-1]}, "events must be in time order")])
+def test_it_refuses_data_in_another_format(broken, problem, monkeypatch):
+    match = small_match()
+    match = match._replace(**{part: change(getattr(match, part)) for part, change in broken.items()})
+    monkeypatch.setattr(main, "load", lambda name: match)
+    with pytest.raises(ValueError, match=problem):
+        main.main(NAME)
 
 
 def test_the_numbers_do_not_need_the_drawing_library():
@@ -89,6 +143,24 @@ def test_at_half_time(capsys):
     lines = printed([Entry("home", 2, 0, 0, 1, 6, moves)], capsys)
     assert lines[0] == "  1. home, period 2, 0:00 to 1:00, at 0-1: 2 players go to another place"
     assert lines[-1] == "       confidence high, known at 6:00"
+
+
+def test_both_teams(capsys):
+    closer = {"kind": "both", "metric": "line_opp_gap", "also": [], "minute": 35, "earliest": 34.5, "latest": 36,
+              "pace": "suddenly", "strength": 80.0, "was_with": 20.0, "now_with": 16.0, "was_without": 19.0,
+              "now_without": 15.0}
+    count = {"kind": "team", "team": "away", "begin": 2400.0, "end": 2760.0, "points": 9, "verdict": "lasting",
+             "about": {"line_opp_gap": False}}
+    assert printed([Entry("both", 2, 35, 34.5, 36, 40, metrics=[closer | {"team": "away"}, closer | {"team": "home"}],
+                          counted=[count])], capsys) == [
+        "  1. both teams, period 2, 35:00 (possible from 34:00 to 36:00), suddenly, at 0-1: the teams play closer together",
+        "       Back line to opponents, away: 20.0 m -> 16.0 m with the ball, 19.0 m -> 15.0 m without the ball",
+        "       Back line to opponents, home: 20.0 m -> 16.0 m with the ball, 19.0 m -> 15.0 m without the ball",
+        "       at the same time: substitution, home (h12 for h2); goal, home (h12)",
+        "       away is not as usual from 40:00 to 46:00, 9 points: it lasts",
+        "       confidence high, known at 40:00"]
+    only = printed([Entry("both", 2, 37.5, 35, 40, 46, counted=[count | {"about": {"line_opp_gap": True}}])], capsys)
+    assert only[0] == "  1. both teams, period 2, between 35:00 and 40:00, at 1-1: the teams play farther apart"
 
 
 def test_what_only_the_count_has_seen_and_nothing(capsys):

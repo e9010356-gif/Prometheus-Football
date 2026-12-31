@@ -211,6 +211,8 @@ def what_in_words(entry, apart):
         if len(moves) == 1:
             return moves
         lines = [f"{len(moves)} players go to another place"]
+    elif entry.kind == "both":
+        lines = [f"the teams play {'farther apart' if entry.farther else 'closer together'}"]
     else:
         lines = ["the team stands in another way" if entry.places is not None else WORDS[entry.kind]]
     if entry.places is not None:
@@ -219,7 +221,7 @@ def what_in_words(entry, apart):
     for one in entry.metrics:
         said = [f"{in_words(one['metric'], one[f'was_{phase}'])} -> {in_words(one['metric'], one[f'now_{phase}'])} "
                 f"{phase} the ball" for phase in PHASES if one[f"was_{phase}"] == one[f"was_{phase}"]]
-        lines.append(f"{NAMES[one['metric']]}: {', '.join(said)}"
+        lines.append(f"{NAMES[one['metric']]}{', ' + one['team'] if entry.kind == 'both' else ''}: {', '.join(said)}"
                      + (f"; also {', '.join(NAMES[metric] for metric in one['also'])}" if one["also"] else ""))
     same_time = entry.earliest == entry.latest or not entry.moves
     return lines + [move if same_time else f"{one['minute']}:00 {move}" for one, move in zip(entry.moves, moves)]
@@ -234,13 +236,15 @@ def print_list(entries, minutes, context, apart):
     """
     for number, entry in enumerate(entries, start=1):
         score, here = circumstances(context, entry.period, entry.minute, entry.earliest, entry.latest)
-        first, *more = what_in_words(entry, apart[entry.team])
-        print(f"{number:3}. {entry.team}, {when_in_words(entry, minutes[entry.period])}, at {score}: {first}")
+        first, *more = what_in_words(entry, apart.get(entry.team))
+        whose = "both teams" if entry.kind == "both" else entry.team
+        print(f"{number:3}. {whose}, {when_in_words(entry, minutes[entry.period])}, at {score}: {first}")
         here = [event for event in here if event != "half-time"]
         if here:
             more.append(f"at the same time: {'; '.join(here)}")
         for one in entry.counted:
-            more.append(f"not as usual from {mmss(one['begin'])} to {mmss(one['end'])}, {one['points']} points: "
+            more.append(f"{one['team'] + ' is ' if entry.kind == 'both' else ''}not as usual from {mmss(one['begin'])} to "
+                        f"{mmss(one['end'])}, {one['points']} points: "
                         + ("it lasts" if one["verdict"] == "lasting" else "but the half is over"))
         half = f"period {entry.period}, " if entry.latest == 0 else ""
         more.append(f"confidence {entry.confidence}, known at {half}{clock_in_words(entry.known)}")
@@ -384,7 +388,7 @@ def main(name):
 
     print("\nWhat changes? Everything in one list: when, who, from what to what, and how sure that is. Known = the "
           "minute of the same\nhalf in which a live match says so for the first time. When nothing changes, 1 list "
-          "in 22 says something anyway:")
+          "in 20 says something anyway:")
     context, lengths = context_events(match, events, state), tables["home"].groupby("period")["timestamp"].max() / 60
     apart = {team: {phase: places_apart(remembered[team, phase, 2], remembered[team, phase, 1]).mean()
                     for phase in phases[team]} for team in phases}

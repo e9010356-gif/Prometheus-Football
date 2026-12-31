@@ -51,6 +51,7 @@ KNOWN = {             # what changes at half-time: so many meters for so many pl
     "A new formation: one player goes 10 m,\nand three teammates go 5 m": (10, 5, 5, 5)}
 SWAP = (8, 25)        # meters between two players who swap their places
 BEFORE, TEAM, NOW = "#b0b0b0", "#3f9bbf", "#08306b"
+WHOSE = COLORS | {"both": "#7a5195"}  # the colour of an entry of figure 1
 
 
 def the_list(series, context):
@@ -75,11 +76,14 @@ def who(player):
 def said(entry):
     """What an entry says, as short as possible: one line for every part of it."""
     lines = []
+    if entry.kind == "both":
+        lines.append(f"The teams play {'farther apart' if entry.farther else 'closer together'}")
     if entry.places is not None:
         lines.append("The team stands in another way")
     for one in entry.metrics:
         phase = "without" if one["now_without"] == one["now_without"] else "with"
-        lines.append(f"{NAMES[one['metric']]}: {in_words(one['metric'], one[f'was_{phase}'])} → "
+        lines.append(f"{NAMES[one['metric']]}{', ' + one['team'] if entry.kind == 'both' else ''}: "
+                     f"{in_words(one['metric'], one[f'was_{phase}'])} → "
                      f"{in_words(one['metric'], one[f'now_{phase}'])} {phase} the ball")
     for one in entry.moves:
         was, now = place_in_words(one["was_ahead"], one["was_left"]), place_in_words(one["now_ahead"], one["now_left"])
@@ -121,7 +125,7 @@ def draw_list(entries, context, lengths, clubs, title):
         row -= height / 2
         if place > 1:
             ax.axhline(row + height / 2, color="#dcdcdc", linewidth=1, zorder=1)
-        color = paler(COLORS[entry.team], 0 if entry.confidence == "high" else PALE)
+        color = paler(WHOSE[entry.team], 0 if entry.confidence == "high" else PALE)
         minute, first, last, known = (begin[entry.period] + min(when, lengths[entry.period]) for when in
                                       (entry.minute, entry.earliest, entry.latest, entry.known))
         ax.plot([first, last], [row, row], color=color, linewidth=9, solid_capstyle="round", alpha=0.45, zorder=2)
@@ -139,7 +143,9 @@ def draw_list(entries, context, lengths, clubs, title):
     ax.set_xlabel("minutes of the first half" + " " * 75 + "minutes of the second half", fontsize=13)
     ax.spines[:].set_visible(False)
     dot = dict(linestyle="", marker="o", markersize=12, markeredgecolor="black")
-    handles = [*(plt.Line2D([], [], color=color, label=clubs.get(team, team), **dot) for team, color in COLORS.items()),
+    shown = [team for team in WHOSE if team != "both" or any(entry.team == "both" for entry in entries)]
+    handles = [*(plt.Line2D([], [], color=WHOSE[team], label=clubs.get(team, team if team != "both" else "both teams"),
+                            **dot) for team in shown),
                plt.Line2D([], [], color=paler("gray", PALE), label="paler: medium confidence", **dot),
                plt.Line2D([], [], color="gray", linewidth=9, alpha=0.45, label="when it may have been"),
                plt.Line2D([], [], color="black", linestyle="", marker="|", markersize=14, markeredgewidth=2.4,

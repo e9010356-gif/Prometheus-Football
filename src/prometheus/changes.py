@@ -11,9 +11,10 @@ of them alone.
 
 The second half does not begin with nothing. It remembers the first one, like the normal does (normal_profile.py): as
 one row in front of its minutes, which counts for four minutes of play at most. So what is different from the first
-minutes on is seen, too. For a team this row is the whole first half, for a player it is what he did since his last
-step (Day 34). He only makes steps: where he stands is not a matter of more or less, he stands on one place or on
-another. A step in minute 0 of the second half says that he stands elsewhere since half-time.
+minutes on is seen, too. This row is what a player did since his last step (Day 34), and what the metrics were since the
+last change of the team (Day 36). The whole first half would be an average of before and after, and at half-time the same
+change would seem to come once more. A player only makes steps: where he stands is not a matter of more or less, he
+stands on one place or on another. A step in minute 0 of the second half says that he stands elsewhere since half-time.
 
 A real series is wilder than a made-up one, and two things make up for that (own_distances):
 
@@ -35,8 +36,9 @@ But a player seldom goes to another place out of nothing. With company his step 
 For the metrics of a team the first one was tried, too. It lost as many changes elsewhere as it found there.
 
   metric_series(), player_series()  one half of a match -> one row per minute
-  remembered()                      one half as the row in front of the next one
-  since_last_step()                 what the next half remembers of every player
+  remembered()                      some minutes as the row in front of the next half
+  since_last_change()               what the next half remembers of every metric
+  since_last_step()                 and of every player
   metric_changes(), place_steps()   the changes of one of these series
   moves_in_half()                   the steps of all players of a team: everybody alone, and then beside each other
 """
@@ -64,8 +66,10 @@ TABLE = 40         # how many pairs of minutes the tables count for when a serie
 PLAYER_TABLE = 8   # far fewer for the players: a forward strays much more than a centre-back
 FAR = 3            # usual distances: a minute that is farther from the middle one is pulled in to here
 ENOUGH = 30        # seconds of play: an average place of a player needs so much
+BETWEEN = "line_opp_gap"  # the only metric that is measured from one team to the other: when it changes, both see it
 # The metrics that can change, by what that means (the ten places of a team are not one of them)
-KINDS = {kind: [metric for metric in metrics if metric in METRICS] for kind, metrics in REASONS.items()}
+KINDS = {kind: [metric for metric in metrics if metric in METRICS and metric != BETWEEN]
+         for kind, metrics in REASONS.items()} | {"both": [BETWEEN]}
 WHEN = ["begin", "end", "minute", "earliest", "latest"]  # the times of a Change
 
 
@@ -167,17 +171,35 @@ def average_of(values, play):
 
 
 def remembered(values, play):
-    """A whole half as one row in front of the next one: (its average, minutes of play that it counts for).
+    """A half as one row in front of the next one: (its average, minutes of play that it counts for).
 
-    values, play: from metric_series()
+    values, play: from metric_series(), or a part of them
     """
     return average_of(values, play)[None], np.minimum(play.sum(axis=0), REMEMBERED / 60)[None]
+
+
+def since_last_change(series, changes):
+    """What the next half remembers: {metric: remembered()}, every metric as it was in this one since the last change.
+
+    series: from metric_series(), changes: {metric: what metric_changes() has found in it}
+    When a team changes, some of its metrics show it, and others change a little, too, and nobody can see it. So all of
+    them begin anew. Where the game is played is another matter, and so these metrics are asked on their own.
+    When a slow change goes on until the end of the half, the last SHORTEST minutes are the new level.
+    """
+    memory = {}
+    for kinds in (("team", "both"), ("game",)):
+        together = [metric for kind in kinds for metric in KINDS[kind] if metric in series]
+        ends = [found[-1][0].end for metric in together if (found := changes.get(metric))]
+        for metric in together:
+            begin = min(max(ends, default=0), len(series[metric][0]) - SHORTEST)
+            memory[metric] = remembered(*(part[begin:] for part in series[metric]))
+    return memory
 
 
 def metric_changes(metric, values, play, before=None, price=PRICE):
     """The changes of a metric of a team: [(Change, its level before, its level after)], in the unit of the metric.
 
-    values, play: from metric_series(), or the first minutes of them; before: the half before, from remembered()
+    values, play: from metric_series(), or the first minutes of them; before: from since_last_change(), the half before
     """
     usual = np.array([MINUTE_NOISE[phase][metric] for phase in PHASES])
     own, in_front = own_distances(values / usual, play), 0
@@ -290,7 +312,8 @@ def team_changes(phases, price=PRICE):
 
     phases: from phase_tables()
 
-      team, kind        whose it is, and "team" when it plays in another way, "game" when that is played elsewhere
+      team, kind        whose it is, and "team" when it plays in another way, "game" when that is played elsewhere, "both"
+                        when the gap from its back line to the opponents is another one: that may be the doing of both
       period            the half. All minutes count from its beginning
       begin, end        from when to when it changes. Both are the same when it is best told as a step
       minute            the middle of that; earliest, latest: where the middle may also have been
@@ -305,13 +328,13 @@ def team_changes(phases, price=PRICE):
         before = {}
         for period in split["with"]["period"].unique():
             series = metric_series(split, period)
+            found = {metric: metric_changes(metric, *one, before.get(metric), price) for metric, one in series.items()}
             for kind, metrics in KINDS.items():
                 rows += together([
                     {"team": team, "kind": kind, "period": period, **change._asdict(), "metric": metric,
                      "was_with": was[0], "now_with": now[0], "was_without": was[1], "now_without": now[1]}
-                    for metric in metrics
-                    for change, was, now in metric_changes(metric, *series[metric], before.get(metric), price)])
-            before = {metric: remembered(*one) for metric, one in series.items()}
+                    for metric in metrics for change, was, now in found[metric]])
+            before = since_last_change(series, found)
     return in_time_order(rows, {
         "team": object, "kind": object, "period": int, "begin": int, "end": int, "minute": float, "earliest": float,
         "latest": float, "pace": object, "strength": float, "metric": object, "also": object, "was_with": float,

@@ -8,13 +8,13 @@ import pandas as pd
 import pytest
 
 from hand_made import NAMES, SPOTS, a_table, players, swapped
-from prometheus.changes import (ENOUGH, EVENT_PRICE, FAR, HALF_TIME_PRICE, NEAR, PLAYER_NOISE, PLAYER_PRICE,
-                                PLAYER_TABLE, PRICE, TABLE, TEAMMATE_PRICE, both_levels, moves_in_half,
+from prometheus.changes import (BETWEEN, ENOUGH, EVENT_PRICE, FAR, HALF_TIME_PRICE, NEAR, PLAYER_NOISE,
+                                PLAYER_PRICE, PLAYER_TABLE, PRICE, TABLE, TEAMMATE_PRICE, both_levels, moves_in_half,
                                 own_distances, own_strays, per_minute, place_steps, player_moves, player_series,
-                                remembered, team_changes)
+                                remembered, since_last_change, team_changes)
 from prometheus.lasting import PHASES
 from prometheus.normal_profile import METRICS, MINUTE_NOISE, REMEMBERED
-from prometheus.steps import find_steps
+from prometheus.steps import SHORTEST, Change, find_steps
 
 
 def a_half(steps, minutes=40, period=1):
@@ -192,10 +192,47 @@ def test_the_second_half_remembers_the_first_one():
 
 
 def test_a_change_in_each_half():
-    halves = two_halves(a_half(both("depth", 30, 2)), a_half(both("depth", 0, 3) | both("width", 25, 2), period=2))
+    halves = two_halves(a_half(both("depth", 30, 2)), a_half(both("width", 25, 2), period=2))
     found = team_changes({"home": halves})
     assert found[["period", "minute", "metric"]].to_numpy().tolist() == [[1, 30, "depth"], [2, 0, "depth"],
                                                                          [2, 25, "width"]]
+    # At half-time the depth goes back from its last level, not from the average of the first half.
+    two = 2 * MINUTE_NOISE["with"]["depth"]
+    assert found[["was_with", "now_with"]].to_numpy()[1].tolist() == pytest.approx([two, 0])
+
+
+def test_a_change_of_the_first_half_does_not_come_back_at_half_time():
+    # From 20:00 on the team is 4 usual distances wider, and so it is in the whole second half. On average it was only 2
+    # wider in the first half. So whoever remembers that sees another change at half-time.
+    halves = two_halves(a_half(both("width", 20, 4)), a_half(both("width", 0, 4), period=2))
+    assert team_changes({"home": halves})[["period", "minute"]].to_numpy().tolist() == [[1, 20]]
+    # With the width the depth has changed a little, too. In the first half nobody can be sure of that, and at half-time
+    # it is nothing new.
+    more = {half: both("width", minute, 5) | both("depth", minute, 2) for half, minute in ((1, 36), (2, 0))}
+    halves = two_halves(a_half(more[1]), a_half(more[2], period=2))
+    assert team_changes({"home": halves})[["period", "minute", "also"]].to_numpy().tolist() == [[1, 36, []]]
+
+
+def test_what_a_metric_remembers():
+    values, play = np.arange(20.0).reshape(10, 2), np.full((10, 2), 0.25)
+    series = {metric: (values, play) for metric in ("width", "depth", BETWEEN, "line_height", "ball_depth")}
+
+    def first(**ends):
+        """The first minute that is remembered of every metric, after changes that end there."""
+        found = {metric: [(Change(end - 1, end, end - 0.5, end, end, "", 50.0), None, None) for end in one]
+                 for metric, one in ends.items()}
+        minutes = {}
+        for metric, (row, counts) in since_last_change(series, found).items():
+            minutes[metric] = int(counts[0, 0] / 0.25)
+            assert row[0].tolist() == values[-minutes[metric]:].mean(axis=0).tolist()    # and all of them until half-time
+        return [10 - minutes[metric] for metric in series]
+
+    # The last change of the team counts for all of its metrics. Where the game is played is another matter.
+    assert first() == [0, 0, 0, 0, 0] and first(width=[4]) == [4, 4, 4, 0, 0]
+    assert first(width=[2, 6], depth=[5]) == [6, 6, 6, 0, 0] and first(**{BETWEEN: [3]}) == [3, 3, 3, 0, 0]
+    assert first(ball_depth=[5], depth=[2]) == [2, 2, 2, 5, 5]
+    # A slow change that goes on until the end leaves nothing behind it. Then it is the last three minutes.
+    assert SHORTEST == 3 and [first(width=[end])[0] for end in (7, 8, 10)] == [7, 7, 7]
 
 
 def test_the_half_before_as_one_row():

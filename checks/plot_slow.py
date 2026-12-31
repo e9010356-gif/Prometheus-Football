@@ -30,8 +30,8 @@ import numpy as np
 import pandas as pd
 from plot_lasting import in_another_way, measure, score, what_to_do
 
-from prometheus.changes import (KINDS, PRICE, both_levels, metric_changes, metric_series, own_distances, own_strays,
-                                remembered, team_changes)
+from prometheus.changes import (BETWEEN, KINDS, PRICE, both_levels, metric_changes, metric_series, own_distances,
+                                own_strays, since_last_change, team_changes)
 from prometheus.display import NAMES
 from prometheus.drawing import save, show
 from prometheus.lasting import PHASES, episodes
@@ -50,7 +50,7 @@ WITH, WITHOUT, FOUND = "#3f9bbf", "#08306b", "#d95f02"
 WORDS = {"suddenly": "#7a5195", "little by little": FOUND, "": "#c8c8c8"}  # what the system says, and its colour
 FROM = (15, 20)          # minutes of a half: a known change begins somewhere in between
 AFTER = (10, 15, 20)     # minutes after that
-TEAM = KINDS["team"]     # the metrics that tell how a team plays
+TEAM = [*KINDS["team"], BETWEEN]  # the metrics that tell how a team plays
 USUAL = np.array([[MINUTE_NOISE[phase][metric] for phase in PHASES] for metric in TEAM])
 
 # What one team does in another way, and how much of it per minute (None: all of it at once).
@@ -74,7 +74,7 @@ def from_normal(values, play, before):
 
     The normal is learned like in normal_profile.py: from the first START minutes, and in the second half also from the
     first one. In the first half it is not known before that (NaN).
-    values, play: one metric in usual distances, the first minutes of a half; before: from remembered(), or None
+    values, play: one metric in usual distances, the first minutes of a half; before: what it remembers, or None
     """
     own, strays = own_distances(values, play), own_strays(values, play)
     average, counts = (0, 0) if before is None else (before[0][0] / strays, before[1][0])
@@ -134,13 +134,19 @@ def in_meters(values, play, before):
 
 def halves(split):
     """Every half of a team: {period: [(values, play, before) of each of TEAM, in usual distances]}."""
-    result, before = {}, {}
+    result, before = {}, None
     for period in split["with"]["period"].unique():
         series = metric_series(split, period)
-        result[period] = [(series[metric][0] / usual, series[metric][1], before.get(metric))
-                          for metric, usual in zip(TEAM, USUAL)]
-        before = {metric: remembered(*one) for metric, one in zip(TEAM, [half[:2] for half in result[period]])}
+        result[period] = [(series[metric][0] / usual, series[metric][1], (before[metric][0] / usual, before[metric][1])
+                           if before else None) for metric, usual in zip(TEAM, USUAL)]
+        before = half_before(series, before)
     return result
+
+
+def half_before(series, before=None):
+    """What the next half remembers of every metric, as in team_changes(). series: from metric_series()"""
+    return since_last_change(series, {metric: metric_changes(metric, *one, (before or {}).get(metric))
+                                      for metric, one in series.items()})
 
 
 def false_alarms(series, times, rng):
@@ -245,7 +251,7 @@ def compare_both(change, series):
 def draw_change(ax, change, split, context, club):
     """One change of a team, minute by minute: its best metric, the line that is found, and what happens around it."""
     values, play = metric_series(split, change.period)[change.metric]
-    before = remembered(*metric_series(split, 1)[change.metric]) if change.period == 2 else None
+    before = half_before(metric_series(split, 1))[change.metric] if change.period == 2 else None
     minutes, clock = len(values), np.arange(len(values)) + 0.5
     ax.axvspan(change.earliest, change.latest, color=FOUND, alpha=0.13, linewidth=0, zorder=0)
     rows, weight, in_front = (values, play, 0) if before is None else (
@@ -349,7 +355,7 @@ if __name__ == "__main__":
         series = measure(match, owner, state)
         phases = {team: {phase: series[team, phase][0] for phase in PHASES} for team in TEAMS}
         context = context_events(match, events, state)
-        for one in team_changes(phases).query("kind == 'team'").itertuples():
+        for one in team_changes(phases).query("kind != 'game'").itertuples():
             step, slope = compare_both(one, halves(phases[one.team])[one.period][TEAM.index(one.metric)])
             print(f"  {clubs.get(one.team, one.team)}, period {one.period}, {NAMES[one.metric]}: the best step "
                   f"{step:.1f}, the best slow change {slope:.1f} -> {one.pace or 'nobody can tell'}")

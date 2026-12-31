@@ -8,7 +8,8 @@ import pandas as pd
 import pytest
 
 from prometheus.change_list import all_changes
-from prometheus.changes import PLAYER_PRICE, player_moves, team_changes
+from prometheus.changes import (PLAYER_PRICE, metric_changes, metric_series, player_moves, since_last_change,
+                                team_changes)
 from prometheus.deviation import WHERE, by_kind, deviation, farthest, runs_outside, typical, whole_halves
 from prometheus.display import mmss, reason
 from prometheus.event_metrics import half_totals, pressing, score_timeline
@@ -673,13 +674,15 @@ def test_everything_that_changes_in_one_list(real_phases, real_looks, real_score
 def test_no_metric_of_the_teams_changes(real_phases):
     # Not even at 40:03: all metrics are normal there, only the places are not.
     assert team_changes(real_phases).empty
-    # What comes nearest to it is far from the price of 34. The last one is the pressure of the away team, which gets
-    # less after the 3-1 at 18:30. At once, or little by little? In this match nobody can tell.
-    found = team_changes(real_phases, price=18)
-    assert found[["team", "period", "metric", "pace"]].to_numpy().tolist() == [
-        ["home", 1, "depth", ""], ["away", 1, "mid_att_gap", ""], ["away", 2, "ball_distance", ""]]
-    assert found["strength"].tolist() == pytest.approx([24.2, 21.2, 18.6], abs=0.05)
-    assert found["earliest"].iloc[2] < 18.5 < found["latest"].iloc[2]
+    # What comes nearest to it is far from the price of 34.
+    assert team_changes(real_phases, price=18)["strength"].max() < 28
+    # The pressure of the away team gets less after the 3-1 at 18:30. At once, or little by little? In this match nobody
+    # can tell.
+    first, second = (metric_series(real_phases["away"], period) for period in (1, 2))
+    before = since_last_change(first, {})["ball_distance"]
+    (pressure, *_), = metric_changes("ball_distance", *second["ball_distance"], before, price=18)
+    assert pressure.strength == pytest.approx(18.6, abs=0.05) and pressure.pace == ""
+    assert pressure.earliest < 18.5 < pressure.latest
 
 
 def test_a_live_match_sees_a_move_soon(real_looks, real_phases):

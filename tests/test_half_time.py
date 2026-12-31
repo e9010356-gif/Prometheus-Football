@@ -1,9 +1,11 @@
 """Does a team stand in another way since half-time? Small hand-made matches with 20 minutes of play before it."""
 import numpy as np
+import pandas as pd
 import pytest
 
 from hand_made import NAMES, SPOTS, a_team, swapped
-from prometheus.half_time import FIRST, another_team, new_places
+from prometheus import half_time
+from prometheus.half_time import FIRST, another_team, last_change, new_places
 from prometheus.lasting import PHASES
 from prometheus.normal_profile import PLACE_FLOOR, PLACE_LIMIT, PLACE_NOISE, START
 
@@ -56,6 +58,44 @@ def test_after_fifteen_minutes_nobody_asks_any_more():
     assert another_team(*a_match(**after)) is None
     after = {phase: [(600, 40), (900, 40, wider(20))] for phase in PHASES}
     assert another_team(*a_match(**after)) in range(11, 16)                    # not at half-time, but soon after it
+
+
+@pytest.mark.parametrize("value", [60, 40])           # the metrics change, too, or only the players go to other places
+def test_only_the_last_face_of_the_first_half_counts(value):
+    def after_half_time(places):
+        """another_team() when the team changes in the middle of the first half, and stands on these places after it."""
+        teams = {phase: a_team([(1200, 40), (900, value, wider(12))], [(1800, value, places)]) for phase in PHASES}
+        split, seen = ({phase: team[part] for phase, team in teams.items()} for part in (0, 1))
+        before = ({phase: part[part["timestamp"] <= 1200] for phase, part in one.items()} for one in (split, seen))
+        assert last_change(split, seen) == 20 and last_change(*before) == 0
+        return another_team(split, seen)
+
+    # The team goes on as before half-time. On average it was somewhere in between in the first half.
+    assert after_half_time(wider(12)) is None
+    assert after_half_time(SPOTS) == 5                                         # now it is again as at the kick-off
+    assert after_half_time(wider(24)) == 5
+
+
+@pytest.mark.parametrize("moves, last", [([10, 28, 33, 35], 35), ([10, 28, 33], 25), ([], 25)])
+def test_the_last_change_of_the_first_half(moves, last, monkeypatch):
+    # A change of the team itself counts, from its end on. Where the game is played, and how far the opponents are, is
+    # another matter. And one player alone does not make another team, two at the same time do.
+    asked, found = [], pd.DataFrame({"kind": ["team", "team", "both", "game"], "end": [8, 25, 38, 39]})
+
+    def answer(result):
+        def rule(*tables):
+            asked.append({period for one in tables for table in (one["team"].values() if "team" in one else one.values())
+                          for period in table["period"]})
+            return result
+        return rule
+
+    monkeypatch.setattr(half_time, "team_changes", answer(found))
+    monkeypatch.setattr(half_time, "player_moves", answer(pd.DataFrame({"minute": moves})))
+    match = a_match(**{phase: [(1800, 40)] for phase in PHASES})
+    assert last_change(*match) == last
+    monkeypatch.setattr(half_time, "team_changes", answer(found[found["kind"] != "team"]))
+    assert last_change(*match) == (35 if 35 in moves else 0)
+    assert asked == [{1}] * 4                                                  # the second half does not say anything
 
 
 def test_a_live_match_says_it_in_the_same_minute():
