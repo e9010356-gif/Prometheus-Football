@@ -84,7 +84,7 @@ In the sample match all 1,664 events with a position start exactly where the tra
 | `dfl_events.py` | DFL events → common event format, at the moment in which they really happen |
 | `schema.py` | Common data formats for positions and events: columns, checks, attack direction, direction normalization |
 | `shape.py` | Team shape in every frame: depth, width, centre, stretch index, hull area, back line and the gaps between the lines |
-| `confidence.py` | Which positions nobody measured and how likely they are right, and how sure an answer is: high, medium, low or no decision |
+| `confidence.py` | Which positions nobody measured and how likely they are right, how sure an answer is (high, medium, low or no decision), and how much the view may differ between two parts of a match that are compared |
 | `goalkeeper.py` | Who the goalkeepers are, and the goalkeeper in every frame: distance to his goal, to his goal line and to his last defender |
 | `team_metrics.py` | All metrics of both teams in one table per team, plus the gap from the back line to the opponents' centre, the place of the ball and the pressure on it |
 | `event_metrics.py` | Passes, pass accuracy, shots, goals and the score from the events, per half and frame by frame, and pressing (PPDA) |
@@ -95,16 +95,17 @@ In the sample match all 1,664 events with a position start exactly where the tra
 | `places.py` | The ten average places of a team, from the positions and not from the names, who stands on each of them, how far they move from one part of the match to another, which players change places, and how far the maps of two matches are apart |
 | `zones.py` | Thirds and lanes of the pitch, and how the ball or the players are spread over them |
 | `time_windows.py` | Averages of the last 1, 3 and 5 minutes (recorded or live), how much play is behind them, and the normal ups and downs of each metric |
-| `normal_profile.py` | What is normal for a team in each half, with and without the ball: learned from its first minutes and from the half before, how far an average may be from it, how far any part of a match is from it, and the file in which it is saved |
+| `normal_profile.py` | What is normal for a team in each half, with and without the ball: learned from its first minutes and from the half before, how far an average may be from it, how far any part of a match is from it, whether both were seen in about the same way, and the file in which it is saved |
 | `deviation.py` | The deviation score: how far the last minutes are from the normal at every moment, because of what and how sure that is, or why there is no decision; the times in which it stays beyond the edge, and whether the reason is where the game is played or how the team plays; what is different after half-time |
 | `earlier.py` | Does a team stand as in its earlier matches? Compares its ten places with those that were saved |
 | `lasting.py` | Does it last? Counts for each team how often it is not as usual, with the ball and without it, until a usual minute comes: a lasting change or a temporary one, and since when it is known |
 | `steps.py` | When does a series change? Draws a line through it that leaves its level as seldom as possible, in a step or on a slope, and says how sure the moment is, and whether the change came suddenly or little by little |
-| `changes.py` | When does a team change, and what? Every metric of both teams and the place of every player, minute by minute, and their changes: which metrics change together, who goes to another place, and who goes with him. The second half remembers what the team did in the first one since its last change, so it also sees what has changed at half-time |
+| `changes.py` | When does a team change, and what? Every metric of both teams and the place of every player, minute by minute, and their changes: which metrics change together, who goes to another place, and who goes with him. Minutes with another view than most of the half do not count. The second half remembers what the team did in the first one since its last change, so it also sees what has changed at half-time |
 | `half_time.py` | Does a team stand in another way since half-time? Compares its ten places with those of the first half (since its last change in it), minute by minute, until that is known |
 | `change_list.py` | Everything that changes in a match in one list, and every change once: puts together what the count, the search for the moment and the comparison at half-time have found, and what both teams see of the same change, and says how sure that is and when a live match has known it |
+| `sight.py` | What could the list not see? From when to when it would have a large change of a team or of a player in it, in every half; at all other times there is no decision |
 | `shuffle.py` | Matches in which nothing changes, to count false alarms: the same spells with the ball in another order, or whole blocks of minutes of both teams |
-| `camera.py` | A match as a camera would see it that shows only a part of the pitch, to find out how much the system has to see |
+| `camera.py` | A match as a camera would see it that shows only a part of the pitch, or that loses somebody, to find out how much the system has to see |
 | `pitch.py`, `display.py` | The size of the pitch and its markings; a time, a shirt number, a place, a metric and the reason for a score as text |
 | `drawing.py` | What the figures share: colours, the pitch, maps of the places, whole-match panels, what happens around the game, the score of a half minute by minute, what is behind it, and the count that tells whether it lasts. Only the scripts in `checks/` need it |
 
@@ -136,6 +137,7 @@ In the sample match all 1,664 events with a position start exactly where the tra
 | `plot_company.py` | Players who go to another place in the minute of an event or beside a teammate: how many of them, on the pitch, and by luck. With a number, for example `40`, it also tests that rule in shuffled matches: how often is it wrong, and how much sooner is a move known |
 | `plot_list.py` | Every change of a match in one list, next to the clock of the match; with the name of a match, for example `J03WPY`, for that one. With a number, for example `40`, it also asks how often the list says something about shuffled matches, and how soon a change at half-time is known |
 | `plot_how_small.py` | What if a back line had crept back by 30 cm per minute? A change that was never there is put into a real match, and the list is asked; with the name of a match for that one. With a number, for example `8`, changes of every size are put into every match, as it is and shuffled: how small may a change be, how soon is it known, and is it told only once |
+| `plot_blind.py` | One match in the pictures of worse and worse cameras: what is left of the list, and when does the system say that it cannot see? And a goalkeeper who seems to go back when somebody zooms in. With the name of a match for that one. With a number, for example `4`, data is taken away from every match in every way that a camera can fail: is anything new in the list, and is a known change in it, or a "no decision"? |
 | `noise_floor.py` | How much every metric moves in normal play, over all moments and with and without the ball, for each window length |
 | `play_live.py` | Plays the recorded match as if it were live, second by second, and times it |
 
@@ -155,4 +157,6 @@ A faster way has to give the same answers. When the engine was rewritten for thi
 
 `tests/` holds the automatic tests: small hand-made examples whose answers can be worked out on paper, a whole match that is made up, in which `main.py` has to find three changes that everybody knows (`small_match.py`), one match of Metrica and two of the Bundesliga (skipped when the data is not downloaded). `python -m pytest -n 4 --dist loadfile` runs them side by side, in about half the time. Every script in `checks/` draws or prints a comparison with something that does not know about the rule it checks: the event data, or a second calculation.
 
-`plot_goalkeeper.py`, `plot_possession.py`, `plot_phases.py`, `plot_turnovers.py`, `plot_context.py`, `plot_places.py`, `plot_normal.py`, `plot_deviation.py`, `plot_confidence.py`, `plot_score.py` and `plot_lasting.py` also test the second match when it is in `data/raw/`. `plot_changes.py`, `plot_slow.py`, `plot_company.py`, `plot_list.py` and `plot_how_small.py` take any of the open matches.
+`plot_goalkeeper.py`, `plot_possession.py`, `plot_phases.py`, `plot_turnovers.py`, `plot_context.py`, `plot_places.py`, `plot_normal.py`, `plot_deviation.py`, `plot_confidence.py`, `plot_score.py` and `plot_lasting.py` also test the second match when it is in `data/raw/`. `plot_changes.py`, `plot_slow.py`, `plot_company.py`, `plot_list.py`, `plot_how_small.py` and `plot_blind.py` take any of the open matches.
+
+All limits were set with the seven open matches. Two more are closed until the last test before the release, and [what they have to show](last-test.md) is written down already.

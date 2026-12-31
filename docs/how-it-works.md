@@ -13,7 +13,7 @@ From the positions of all players and the ball, 25 times per second, to numbers 
 - [The score through the match](#the-score-through-the-match): has the game moved, or has the team changed?
 - [Does it last](#does-it-last)
 - [When did it change](#when-did-it-change), suddenly or little by little, who goes to another place then, and who goes with him; and what changes [at half-time](#at-half-time)
-- [One list of all changes](#one-list-of-all-changes), and [how small a change it finds](#how-small-a-change-does-it-find)
+- [One list of all changes](#one-list-of-all-changes), [how small a change it finds](#how-small-a-change-does-it-find), and [what it could not see](#what-could-it-not-see)
 - [From match to match](#from-match-to-match)
 - [How sure is it](#how-sure-is-it)
 
@@ -359,6 +359,28 @@ Every rule above was tested on its own. But a coach reads the list. So here the 
 
 `python checks/plot_how_small.py` draws the first picture, also for another match. With `8` behind it, it does the whole test (about 15 minutes for every match).
 
+### What could it not see?
+
+![One match in the pictures of five cameras, and what is left of the list of changes](images/day37_what_is_left.png)
+*Düsseldorf – Nürnberg again, but seen by cameras that follow the ball and show less and less of the pitch. Numbers = the changes of the list. Blue = a change like this would be seen at this time, hatched = no decision.*
+
+When the list says nothing about some minutes, that can mean two things: nothing has changed, or nobody could have seen it. A coach has to know which one. So `main.py` also says from when to when it would have seen two large changes: a team that drops back by 5 m, and a player who goes 15 m somewhere else. At all other times there is no decision.
+
+This is known without any change. A step comes into the list when it is worth its price, and what it is worth can be computed before anything happens: the larger the change, and the more play is in view before it and after it, the more. That is why the last minutes of a half are always hatched, even with the whole pitch in view: after them comes too little to prove anything. And every match has its ups and downs, which may hide a part of a change. So the system only says that it would see one when that would be worth twice its price.
+
+**Does it keep its word?** Data was taken away from the seven matches in every way that a camera can fail: the picture is too narrow, from the beginning or from some minute on. Players or the ball are lost again and again, 10 s at a time. One player is gone for good. There is no picture for ten minutes, or until the half is over. And in each of them one team dropped back by 5 m at some minute, which it never did, 392 times in all.
+
+![What the list says about a team that drops back while data is missing](images/day37_no_decision.png)
+*One team drops back by 5 m while data is missing. Green = it is in the list. Grey = it is not, and the system says "no decision". Red = it is not, and the system thinks that it would have seen it. On the right of every bar: how many lists have something new in them when nobody drops back.*
+
+- **When it says that it would see the change, it does,** in 164 of 169 cases, no matter what is missing. (Four of the other five are the same one: at that time the opponents really change, too, and the list believes that it is their doing.)
+- **When it says "no decision", it is careful.** The change is in the list all the same in 82 of 223 cases. A match can be kind, but nobody can count on that.
+- **Missing data invents little.** When nobody drops back, 16 of 217 lists have something new in them. These are only six different changes. One comes back nine times: at half-time a forward goes 11 m to the right, and with everything in view that is worth 59.6 where 60 are needed. Two are real: they happened while the camera was off, and are told as soon as somebody can see again. That leaves three in seven matches.
+
+Before this test it was much worse. When somebody had zoomed in during a match, two of five lists told of a change that never happened. What was wrong there is [question 4](#how-sure-is-it) below.
+
+`python checks/plot_blind.py J03WPY` draws the first picture. With `4` behind it, it does the whole test (about five minutes for every match).
+
 ## From match to match
 
 `main.py` saves what is normal for both teams in `profiles/`. So when the same club plays again, its earlier matches are known. Its averages would not help (see [One club has hardly any numbers of its own](findings.md#five-matches-of-one-bundesliga-club)), but the way it is lined up does. So the ten places without the ball are compared with those of every earlier match. Their numbers mean nothing from one match to another. Every place goes with one place of the other map, so that all together fit best, and the average distance is printed. From about 4.5 m on it is mostly another formation. That limit comes from the ten teams of the five Bundesliga matches: 21 of 24 pairs with the same number of centre-backs on the official team sheet are nearer than that, and 16 of 21 pairs with another number are farther.
@@ -368,7 +390,7 @@ Every rule above was tested on its own. But a coach reads the list. So here the 
 
 ## How sure is it
 
-"No decision" is better than a guess. So before anything is decided, three questions are asked.
+"No decision" is better than a guess. So before anything is decided, four questions are asked.
 
 **1. Was it measured?** When a player is out of view, the data source draws a straight line across the gap. Such a line can be recognized: a real player never stays on a perfectly straight line for a whole second, and every measurement shakes by some millimeters. (When the data is rounded to centimeters, it takes [4 s](code.md#the-common-data-format).) How good is such a guess? In the open play of both sample matches, a line across a gap of 2 s is right to within 1 m for 95% of the time, across 4 s for 58%, and across 10 s for 16%. This chance becomes the `confidence` of the position. Below 50%, that is after 4.6 s, the player counts as out of view.
 
@@ -380,15 +402,22 @@ Every rule above was tested on its own. But a coach reads the list. So here the 
 | confidence | the team is in view for | seconds of play | a team that drops by 5 m is noticed in |
 |---|---|---|---|
 | high | at least 90% of the play | 60 or more | 89% of the moments |
-| medium | at least 70% | 45 or more | 73% |
+| medium | at least 70% | 45 or more | 72% |
 | low | at least 50% | 30 or more | 28% |
 | no decision | less | or less | |
 
-Both numbers count for the last minutes and for those that have taught the normal; the smaller one decides. The last column was measured: in both sample matches one team was moved 5 m back from some minute on, and everything was seen by cameras that follow the ball and show 40 to 105 m of the pitch. With fewer players in view there are not more false alarms. But the system goes blind, and a real change stays hidden. So with low confidence "as usual" means little.
+Both numbers count for the last minutes and for those that have taught the normal; the smaller one decides. The last column was measured: in both sample matches one team was moved 5 m back from some minute on, and everything was seen by cameras that follow the ball and show 40 to 105 m of the pitch. As long as the view stays the same, fewer players in it do not give more false alarms. But the system goes blind, and a real change stays hidden. So with low confidence "as usual" means little.
 
 ![One moment in the pictures of two cameras, and what the system says when a team drops by 5 m](images/day24_camera.png)
 *Left: the same moment seen by a camera that shows 60 m of the pitch, and by one that shows 40 m; dashed = not in the picture. Right: how often the drop is noticed. The narrower the picture, the more often there is low confidence or no decision.*
 
 **3. Is it still true?** When nothing new has been seen for 2 minutes, there is no decision. The last answer is no news, and during a long stoppage the coach may have talked to his players.
 
-In Sample_Game_1 the system looks at 352 moments. It gives 274 answers, 216 with high confidence, 42 with medium and 16 with low. In this data nearly everybody is in view all the time, so only the amount of play makes the difference. At the other 78 moments there is no decision, and it says why: the normal is not known yet (60), there is too little play (10), or nothing new for 2 minutes (8).
+**4. Is it the same view as before?** Somebody zooms in, and now a team is only complete in the picture when it stands close together. It has not closed up, but every average says so. With a goalkeeper this is easy to see:
+
+![A goalkeeper seems to go back to his goal, because somebody zooms in](images/day37_zoom.png)
+*Düsseldorf – St. Pauli, second half. At 15:00 somebody zooms in until the picture shows 70 m of the pitch. From then on Düsseldorf's goalkeeper is only in it while the ball is near his goal, and then he stands deep: 9.2 m from his goal line on average. In truth it is 13.8 m, and before the zoom it was 14.1 m.*
+
+Until this was tested (Day 37), the list told of a goalkeeper who had gone back to his goal. So now two parts of a match are only compared when everybody who is needed was in view for about the same share of the play in both of them (the two shares may be 40 percentage points apart, not more). For most metrics these are the ten players of the team, for the gap to the opponents both teams, for the goalkeeper only himself. Minutes with another view than most of the half count as if nobody had played, and what the first half has seen in another way is not remembered. Why 40? When a camera shows 60 m instead of the whole pitch, a team is complete in the picture for a quarter of the play less, and its averages are hardly wrong. With 50 m it is half of the play, and they are wrong by as much as they usually stray in one minute. A camera that always shows the same invents nothing: it sees both parts in the same way.
+
+In Sample_Game_1 the system looks at 352 moments. It gives 268 answers, 215 with high confidence, 37 with medium and 16 with low. In this data nearly everybody is in view all the time, so only the amount of play makes the difference. At the other 84 moments there is no decision, and it says why: the normal is not known yet (60), there is too little play (10), nothing new for 2 minutes (8), or it is another view than before (6): home player 1 is hurt and waits at the touchline, and nine players are narrower than ten.

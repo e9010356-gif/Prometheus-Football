@@ -86,10 +86,10 @@ The same comparison in a sample match. The home team plays as before. The ten pl
 
 ### A camera has to show 60 m of the pitch
 
-The match was played again, seen by cameras that follow the ball and show only a part of the pitch, and one team began to play 5 m deeper. With every player in view the system notices that in 83% of the moments, with 60 m in the picture still in 75%, and with 50 m only in 11%. It does not cry wolf then, it goes blind. And it says so: low confidence, or no decision.
+The seven matches were played again, seen by cameras that follow the ball and show only a part of the pitch. With 60 m of it in the picture 25 of the 28 changes are still found, with 50 m 23, and with 40 m 18. The system also says at which times it would have seen a large change. Everywhere else it says "no decision", because nobody should take silence for an answer. And when somebody zooms in during the match, every average is suddenly another one, although no player does anything else. So it only compares what was seen in about the same way.
 
-![One moment in the pictures of two cameras, and what the system says when a team drops by 5 m](docs/images/day24_camera.png)
-*Left: the same moment with 60 m and with 40 m of the pitch in the picture; dashed = out of view. Right: what the system says when one team drops by 5 m.*
+![One match in the pictures of five cameras, and what is left of the list of changes](docs/images/day37_what_is_left.png)
+*Düsseldorf – Nürnberg, seen by worse and worse cameras. Numbers = the changes that are found with the whole pitch in view. Blue = a change like this would be seen at this time, hatched = no decision.*
 
 ## How it works
 
@@ -130,7 +130,7 @@ The match was played again, seen by cameras that follow the ball and show only a
    ![How often a known change is found, by the count and by the line, and how far a player has to go](docs/images/day30_known_changes.png)
    *How much does it find? Left: one team was made to play in another way from a known minute on. Grey = the count of step 6 calls it lasting, blue = the search for the moment finds it. Right: one player was put somewhere else.*
 
-8. **Put everything into one list.** What belongs together becomes one entry: a formation and the players who have moved for it, a narrower team and the count that says it lasts. Every entry says when, who, from what to what, the score, what else happened then, how sure that is, and since when a live match has known it. At half-time the system does not wait: it compares the new half with the whole first one from the first minutes on.
+8. **Put everything into one list.** What belongs together becomes one entry: a formation and the players who have moved for it, a narrower team and the count that says it lasts. Every entry says when, who, from what to what, the score, what else happened then, how sure that is, and since when a live match has known it. At half-time the system does not wait: it compares the new half with the whole first one from the first minutes on. And below the list it says from when to when it could have seen a change at all.
 
    ![Every change of the match Düsseldorf - Rostock in one list, next to the clock of the match](docs/images/day34_list_J03WOY.png)
    *Düsseldorf – Rostock 3–1. Dot = when it was, black mark = when a live match knows it. The 2–1 is the goal of number 34.*
@@ -160,7 +160,7 @@ It is made to run during a match: played as if it were live, a recording gives t
 | V2 | phone camera, for lower leagues and academies | planned |
 | V3 | TV broadcast, wide shots only | planned |
 
-Done in V0: reading, sorting, measuring, comparing, the normal profile of each half with and without the ball, the deviation score through the match, what is behind it, how sure it is, whether it lasts, when it changes, suddenly or little by little, who goes to another place then and who goes with him, what changes at half-time, how a team stands in its earlier matches, one list of all changes, and how small a change it finds. All limits are set with seven matches; two more Bundesliga matches stay closed until the last test before the release. Next: evidence report.
+Done in V0: reading, sorting, measuring, comparing, the normal profile of each half with and without the ball, the deviation score through the match, what is behind it, how sure it is, whether it lasts, when it changes, suddenly or little by little, who goes to another place then and who goes with him, what changes at half-time, how a team stands in its earlier matches, one list of all changes, how small a change it finds, and when it could not see one. All limits are set with seven matches. Two more Bundesliga matches stay closed until the last test before the release, and [what they have to show](docs/last-test.md) is written down already. Next: evidence report.
 
 ## Quick start
 
@@ -203,7 +203,7 @@ Run everything from the project folder. On Windows it is `py` instead of `python
 | `checks/` | figures and tables for checking the engine by eye |
 | `tests/` | automatic tests |
 | `first_days/` | the scripts of the first week |
-| `docs/` | [findings](docs/findings.md), [how it works](docs/how-it-works.md), [the code and its data format](docs/code.md) |
+| `docs/` | [findings](docs/findings.md), [how it works](docs/how-it-works.md), [the code and its data format](docs/code.md), [the last test](docs/last-test.md) |
 
 ## Data
 
