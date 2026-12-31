@@ -97,11 +97,13 @@ def test_with_two_players_out_of_view_the_team_has_no_shape(tiny_match):
     tiny_match.loc[gone, "is_visible"] = False
     tables = match_metrics(tiny_match)
     first, second = tables["home"].iloc[0], tables["home"].iloc[1]
-    assert first["missing"] == 2 and first.drop(["period", "timestamp", "missing"]).isna().all()
-    assert second["missing"] == 0 and second["width"] == 30
+    numbers = ["missing", "opponents_missing"]
+    assert first[numbers].tolist() == [2, 0] and first.drop(["period", "timestamp", *numbers]).isna().all()
+    assert second[numbers].tolist() == [0, 0] and second["width"] == 30
     # The other team is there, so only the metric that needs both teams is empty.
     away = tables["away"].iloc[0]
     assert np.isnan(away["line_opp_gap"]) and away["width"] == 30 and away.drop("line_opp_gap").notna().all()
+    assert away[numbers].tolist() == [0, 2]
 
 
 def test_the_order_of_the_rows_does_not_matter(tiny_match):

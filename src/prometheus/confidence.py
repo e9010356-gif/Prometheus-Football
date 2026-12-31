@@ -1,6 +1,6 @@
-"""How sure can the system be? Guessed positions, players out of view, old data (Day 24).
+"""How sure can the system be? Guessed positions, players out of view, old data (Day 24), another view (Day 37).
 
-"No decision" is better than a guess. So before anything is decided, three questions are asked:
+"No decision" is better than a guess. So before anything is decided, four questions are asked:
 
   1. Was it measured? When a player is out of view, the data source draws a straight line across the gap. That is a
      good guess for a second or two and a bad one after that. So every guess gets a `confidence`: the chance that it
@@ -8,10 +8,13 @@
   2. Was the team in view? A frame counts for a team when at most MISSING of its outfield players are out of view.
      A metric needs half of the play, and so does an answer (LEVELS).
   3. Is it still true? When nothing new has been seen for TOO_OLD seconds, the last answer is no news.
+  4. Is it the same view as before? Somebody zooms in, and now a team is only complete in the picture when it stands
+     close together. It has not closed up, but every average says so. So two parts of a match are only compared when
+     everybody was in view for about the same share of the play in both (SAME_VIEW).
 
-What is a high confidence worth? When players are missing, the score does not give more false alarms. It goes blind:
-a real change stays hidden. So the level tells how likely the system is to notice one. It was measured with a change
-that is known: one team plays 5 m deeper from some minute on (checks/plot_confidence.py).
+What is a high confidence worth? As long as the view stays the same, fewer players in it do not give more false alarms.
+The score goes blind: a real change stays hidden. So the level tells how likely the system is to notice one. It was
+measured with a change that is known: one team plays 5 m deeper from some minute on (checks/plot_confidence.py).
 
   filled_in()         how long is the gap in which a position was only filled in? 0 = measured
   guess_confidence()  how likely is a position in such a gap to be right?
@@ -39,6 +42,11 @@ LEVELS = {   # an answer needs both: the share of the play in which the team is 
     "low": (0.5, 30),     # 3 of 10. With less in view it is hardly ever noticed: no decision
 }
 ENOUGH_SEEN = LEVELS["low"][0]
+# How much less, or more, may be in view: a share of the play. When a camera that shows the whole pitch begins to show
+# 60 m of it, that costs a quarter, and the averages are hardly wrong (0.3 usual distances of one minute of play). With
+# 50 m it is half of the play, and they are wrong by 1.0. And with the same camera all the time the last 5 minutes differ
+# by more than this from the first 15 of a half in less than 1 of 100 cases, and by luck (Day 37, seven matches).
+SAME_VIEW = 0.4
 TOO_OLD = 120  # seconds: after a stoppage of 2 minutes the coach may have talked to his players (match_context.py)
 
 

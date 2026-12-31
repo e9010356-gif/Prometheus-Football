@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from hand_made import NAMES, SPOTS, a_team, swapped
+from hand_made import NAMES, SPOTS, a_team, out_of_view, swapped
 from prometheus import half_time
 from prometheus.half_time import FIRST, another_team, last_change, new_places
 from prometheus.lasting import PHASES
@@ -120,6 +120,16 @@ def test_after_a_red_card_there_is_no_answer():
     # Nine places cannot be compared with ten.
     after = {phase: [(1800, 40, wider(20)[1:], NAMES[1:])] for phase in PHASES}
     assert another_team(*a_match(**after)) is None
+
+
+def test_with_another_view_after_half_time_there_is_no_answer():
+    # When all players are only in the picture while they stand close together, their places are nearer to each other.
+    split, seen = a_match(**{phase: [(1800, 40, wider(20))] for phase in PHASES})
+    assert another_team(split, seen) == 5
+    for half in (1, 2):
+        less = {phase: table.where(table["period"] != half, out_of_view(table)) for phase, table in split.items()}
+        assert another_team(less, seen) is None
+    assert another_team({phase: out_of_view(table) for phase, table in split.items()}, seen) == 5
 
 
 def test_only_the_teams_that_have_changed_are_told():

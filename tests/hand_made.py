@@ -29,9 +29,20 @@ def a_table(*halves, fps=FPS):
     values = np.concatenate([[value(second) for second in seconds] if callable(value) else
                              np.full(len(seconds), np.nan if value is None else value, dtype=float)
                              for (_, _, value), seconds in zip(parts, np.split(clock, np.cumsum(frames)[:-1]))])
+    nobody = np.where(plays, 0, np.nan)
     return pd.DataFrame({"period": period, "timestamp": clock, "n_players": np.where(plays, 10, np.nan),
-                         "missing": np.where(plays, 0, np.nan)} | dict.fromkeys(METRICS, values),
+                         "missing": nobody, "opponents_missing": nobody} | dict.fromkeys(METRICS, values),
                         index=range(1, len(clock) + 1))
+
+
+def out_of_view(table, begin=0, end=np.inf, share=1.0, column="missing"):
+    """The same table, but from minute `begin` to `end` one player is out of view, in this share of the play.
+
+    The metrics stay: they are there with one player missing. column: "opponents_missing" when it is one of the others
+    """
+    minute = table["timestamp"] / 60
+    gone = (minute > begin) & (minute <= end) & table["missing"].notna() & (np.arange(len(table)) % 20 < 20 * share)
+    return table.assign(**{column: table[column].mask(gone, 1)})
 
 
 def players(seconds, spots=SPOTS, names=NAMES, period=1, begin=0):

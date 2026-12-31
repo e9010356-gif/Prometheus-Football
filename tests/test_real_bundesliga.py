@@ -7,6 +7,7 @@ written down who has the ball, and a local newspaper what the coaches have chang
 import pytest
 
 from prometheus import matches
+from prometheus.camera import through_camera
 from prometheus.changes import player_moves, team_changes
 from prometheus.dfl_adapter import load_match, written_down
 from prometheus.half_time import new_places
@@ -113,3 +114,19 @@ def test_nuernberg_closes_up_in_the_second_half(nuernberg):
     alone = {team: {phase: table[table["period"] == 2] for phase, table in split.items()}
              for team, split in phases.items()}
     assert "width" not in team_changes(alone)["metric"].tolist()
+
+
+@pytest.mark.parametrize("width, found", [(70, [["away", "width"]]), (50, [])])
+def test_when_somebody_zooms_in_no_team_has_changed(nuernberg, width, found):
+    # From 24:00 of the second half on the camera only shows 70 m of the pitch, or 50. Then the goalkeeper is only in the
+    # picture while the ball is near him, and with 50 m the whole team only while it stands close together. So every
+    # average is another one. Until Day 37 these were changes: one with 70 m, and four with 50.
+    match, phases = nuernberg
+    owner, state = team_in_possession(match), play_state(match)
+    direction = {team: attack_direction(match, team) for team in TEAMS}
+    zoomed = phase_tables(match_metrics(through_camera(match, width), direction), owner, state)
+    seen = {team: {phase: table.where((table["period"] == 1) | (table["timestamp"] <= 24 * 60), zoomed[team][phase])
+                   for phase, table in split.items()} for team, split in phases.items()}
+    keeper, there = (one["away"]["without"].query("period == 2 and timestamp > 1440")["gk_depth"] for one in (seen, phases))
+    assert keeper.mean() < 0.7 * there.mean()                        # he has not moved, but it looks like that
+    assert team_changes(seen)[["team", "metric"]].to_numpy().tolist() == found

@@ -30,7 +30,7 @@ import numpy as np
 import pandas as pd
 
 from prometheus.confidence import ENOUGH_SEEN, TOO_OLD, level
-from prometheus.normal_profile import METRICS, START, Play, compare, learn, normal_of_half, places_apart
+from prometheus.normal_profile import METRICS, START, Play, compare, learn, normal_of_half, places_apart, same_view
 from prometheus.places import ENOUGH
 from prometheus.time_windows import PHASE_COVERAGE, milliseconds, rows_until
 
@@ -104,7 +104,8 @@ def deviation(table, rows, phase, minutes=MINUTES, every=EVERY, before=None, new
       age                how many seconds ago the newest play was
       confidence         "high", "medium" or "low", from confidence.level()
       no_decision        why there is no answer: "normal not known yet", "too little play", "too few players in
-                         view", or "nothing new" for more than TOO_OLD seconds
+                         view", "another view than before" when much more or less of the team is in view than in the
+                         minutes that have taught the normal, or "nothing new" for more than TOO_OLD seconds
       one column per metric, and "places": the distance from the normal, from compare(). 1 or -1 is the edge
       score, what        the largest distance and its name
       now, normal        the value of that metric in these minutes, and what is normal for it. For the places: how
@@ -125,6 +126,8 @@ def deviation(table, rows, phase, minutes=MINUTES, every=EVERY, before=None, new
             line["no_decision"] = "too little play"
         elif now.seconds < needed or normal.seconds < ENOUGH or line["seen"] < ENOUGH_SEEN:
             line["no_decision"] = "too few players in view"
+        elif not same_view(now, normal)["places"]:
+            line["no_decision"] = "another view than before"
         elif line["age"] > TOO_OLD:
             line["no_decision"] = "nothing new"
         if "no_decision" in line:

@@ -133,6 +133,21 @@ def somewhere(rows, meters, rng):
             return player, way
 
 
+def proofs(entry, what, team, much, player=None):
+    """What an entry of the list says that is right: his moves, or changes of metrics, or a count (only when nothing else is).
+
+    The arguments are those of answer()
+    """
+    if what == ONE:
+        return [one for one in entry.moves if (entry.team, one["player_id"]) == (team, player) and np.dot(
+            much, [one[f"now_{side}"] - one[f"was_{side}"] for side in FROM_CENTRE]) > 0]
+    if entry.team not in (team, "both"):
+        return []
+    return [one for one in entry.metrics if SEEN[what].get(one["metric"]) == grows(one)] or [
+        one for one in entry.counted if not entry.metrics
+        and any(SEEN[what].get(metric) == larger for metric, larger in one["about"].items())]
+
+
 def answer(entries, what, team, period, begin, much, player=None, end=None):
     """What the list says about a change that was put into the match, as a row of numbers. NaN: it is not in the list.
 
@@ -148,26 +163,16 @@ def answer(entries, what, team, period, begin, much, player=None, end=None):
     def near(entry):
         return entry.period == period and begin - NEAR <= entry.minute <= (end or begin) + NEAR
 
-    def proofs(entry):
-        """What this entry says that is right: his moves, or changes of metrics, or a count (only when nothing else is)."""
-        if what == ONE:
-            return [one for one in entry.moves if (entry.team, one["player_id"]) == (team, player) and np.dot(
-                much, [one[f"now_{side}"] - one[f"was_{side}"] for side in FROM_CENTRE]) > 0]
-        if entry.team not in (team, "both"):
-            return []
-        return [one for one in entry.metrics if SEEN[what].get(one["metric"]) == grows(one)] or [
-            one for one in entry.counted if not entry.metrics
-            and any(SEEN[what].get(metric) == larger for metric, larger in one["about"].items())]
-
-    own = [entry for entry in entries if near(entry) and proofs(entry)]
+    right = [entry for entry in entries if proofs(entry, what, team, much, player)]
+    own = [entry for entry in right if near(entry)]
     row = {"found": bool(own), "twice": len(own) > 1,
-           "once more": period == 1 and any(entry.period == 2 and proofs(entry) for entry in entries),
+           "once more": period == 1 and any(entry.period == 2 for entry in right),
            "other team": any(near(entry) and entry.team == OPPONENT[team] and BETWEEN in entry.seen_in
                              for entry in entries),
            "known": np.nan, "off": np.nan, "high": np.nan, "slow": np.nan, "size": np.nan}
     if own:
         entry = min(own, key=lambda entry: abs(entry.minute - begin))
-        one = proofs(entry)[0]
+        one = proofs(entry, what, team, much, player)[0]
         row |= {"known": entry.known - begin, "off": entry.minute - begin, "high": entry.confidence == "high",
                 "slow": one.get("pace") == "little by little"}
         if what == ONE:

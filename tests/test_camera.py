@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from prometheus.camera import looks_at, through_camera
+from prometheus.camera import hide, looks_at, through_camera
 from prometheus.schema import BALL, COLUMNS, validate
 
 FPS = 5
@@ -22,6 +22,15 @@ def a_match(ball, players, period=1, first=1):
 
 def in_picture(match):
     return {name: rows["is_visible"].tolist() for name, rows in match[match["team"] != BALL].groupby("player_id")}
+
+
+def test_somebody_is_out_of_view():
+    match = a_match([10] * 3, {"h1": 1.0, "h2": 2.0})
+    gone = hide(match, (match["player_id"] == "h1") | ((match["team"] == BALL) & (match["frame"] == 2)))
+    assert validate(gone) and in_picture(gone) == {"h1": [False] * 3, "h2": [True] * 3}
+    assert gone.loc[gone["team"] == BALL, "is_visible"].tolist() == [True, False, True]
+    assert gone.loc[~gone["is_visible"], ["x", "y"]].isna().all(axis=None)
+    assert (gone["confidence"] == gone["is_visible"]).all() and match["is_visible"].all()
 
 
 def test_only_who_is_in_the_picture_is_visible():

@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from hand_made import SPOTS, a_normal, a_team, swapped
+from hand_made import SPOTS, a_normal, a_team, out_of_view, swapped
 from prometheus.deviation import (HOW, KINDS, PARTS, WHERE, by_kind, common_state, deviation, farthest, runs_outside,
                                   typical, whole_halves)
 from prometheus.normal_profile import LIMIT, METRICS, MINUTE_NOISE, PLACE_LIMIT, compare, learn, usual_stray
@@ -175,6 +175,21 @@ def test_a_normal_from_little_play_is_less_sure():
     assert now["seconds"] == 300 and now["confidence"] == "low"
     now = at(deviation(*a_team([(20, 40), (880, None), (300, 40)]), "with"), 1, 20)
     assert now["no_decision"] == "normal not known yet" and pd.isna(now["score"])
+
+
+def test_no_decision_when_the_view_is_another_one():
+    # From 25:00 on one player is out of view, and the team seems to be 10 m narrower. It is the same team.
+    table, rows = a_team([(1500, 40), (900, 30)])
+    seen = deviation(table, rows, "with")
+    assert at(seen, 1, 27)["score"] > 1
+    scores = deviation(out_of_view(table, 25), rows, "with")
+    assert at(scores, 1, 26)["score"] == at(seen, 1, 26)["score"]                   # one of five minutes does no harm
+    late = scores[scores["timestamp"] >= 28 * 60]
+    assert (late["no_decision"] == "another view than before").all() and late["score"].isna().all() and len(late) == 13
+    # Without one of the opponents only the gap between the teams is not known.
+    scores = deviation(out_of_view(table, 25, column="opponents_missing"), rows, "with")
+    now = at(scores, 1, 30)
+    assert np.isnan(now["line_opp_gap"]) and now["width"] == at(seen, 1, 30)["width"] and now["score"] > 1
 
 
 def test_no_decision_when_there_is_nothing_new():

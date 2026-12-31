@@ -11,7 +11,8 @@ learn what is normal for it, compare its places with the earlier matches of the
 same club, tell how far from its normal it is through the match and how sure that
 is, list what happens around the game (goals, substitutions, cards), and put
 everything that changes into one list: when, who, from what to what, how sure that
-is, and when a live match has known it. Then follow the shape of the teams in the
+is, and when a live match has known it, and at which times it could not see a change.
+Then follow the shape of the teams in the
 seconds after the ball changes hands, and count passes, shots and goals. The next
 step (the report) will plug in here.
 """
@@ -40,6 +41,7 @@ from prometheus.places import average_places, changed_places, find_places, looks
 from prometheus.possession import team_in_possession
 from prometheus.schema import BALL, TEAMS, attack_direction, turn, validate, validate_events
 from prometheus.shape import OWN_GOAL_X
+from prometheus.sight import DROP, WAY, sight
 from prometheus.team_metrics import match_metrics
 from prometheus.time_windows import PHASE_COVERAGE, frames_in, window_means
 from prometheus.zones import THIRDS, zone_shares, zones
@@ -227,18 +229,42 @@ def what_in_words(entry, apart):
     return lines + [move if same_time else f"{one['minute']}:00 {move}" for one, move in zip(entry.moves, moves)]
 
 
-def print_list(entries, minutes, context, apart):
+def seen_in_words(there):
+    """When a change would be seen. there: (from which minute, to which one), or None, as in sight(). Only the second half
+    has something to compare with from the first minute on"""
+    if there is None:
+        return "no decision"
+    begin, end = there
+    return f"{'half-time' if begin == 0 else clock_in_words(begin)} to {clock_in_words(end)}"
+
+
+def print_sight(could):
+    """Print at which times a change would be in the list. could: from sight()"""
+    names = {"team": f"a team drops back by {DROP} m", "home": f"a home player goes {WAY} m somewhere else",
+             "away": f"an away player goes {WAY} m somewhere else"}
+    rows = {text: [seen_in_words(there) for there in could[what]] for what, text in names.items()}
+    rows["everybody in view"] = [f"{half.in_view:.0f} of {half.play:.0f} min of play" for half in could.itertuples()]
+    print(pd.DataFrame.from_dict(rows, orient="index", columns=[f"period {period}" for period in could.index]).to_string())
+
+
+def print_list(entries, minutes, context, apart, could=None):
     """Print every change of the match: when it was, or may have been, the score, what is different since then, what
     else happens at the same time, whether it lasts, how sure that is, and when a live match has known it.
 
     entries: from all_changes(), minutes: {period: how long it is}, context: from context_events()
     apart: {team: {phase: meters}}, as in what_in_words()
+    could: from sight(). What is another one after half-time may have changed earlier, when nobody could see it
     """
     for number, entry in enumerate(entries, start=1):
         score, here = circumstances(context, entry.period, entry.minute, entry.earliest, entry.latest)
         first, *more = what_in_words(entry, apart.get(entry.team))
         whose = "both teams" if entry.kind == "both" else entry.team
         print(f"{number:3}. {whose}, {when_in_words(entry, minutes[entry.period])}, at {score}: {first}")
+        if entry.latest == 0 and could is not None:
+            _, last = could.loc[1, entry.team] or (0, 0)
+            if minutes[1] - last > START:
+                more.append("or before that: in the first half nobody could have seen it"
+                            + (f" after {last}:00" if last else ""))
         here = [event for event in here if event != "half-time"]
         if here:
             more.append(f"at the same time: {'; '.join(here)}")
@@ -265,6 +291,9 @@ def half_time_changes(phases, seen, remembered, score):
         table, state = phases[team][phase], score[f"{team}_state"]
         first, second = (remembered[team, phase, period] for period in (1, 2))
         distance, what = farthest(compare(second, first, phase))
+        if what is None:
+            rows[f"{team} {phase} the ball"] = {"distance": "-"}
+            continue
         was, now = ((0, places_apart(second, first).mean()) if what == "places"
                     else (first.average[what], second.average[what]))
         common = common_state(table, state)
@@ -273,7 +302,8 @@ def half_time_changes(phases, seen, remembered, score):
         rows[f"{team} {phase} the ball"] = {
             "distance": f"{distance:.1f}", "because of": PARTS[what], "P1": f"{was:.1f}", "P2": f"{now:.1f}",
             "at the same score": f"{farthest(compare(same[2], same[1], phase))[0]:.1f} ({common})" if enough else "-"}
-    return pd.DataFrame.from_dict(rows, orient="index")
+    return pd.DataFrame.from_dict(rows, orient="index", columns=["distance", "because of", "P1", "P2",
+                                                                 "at the same score"]).fillna("")
 
 
 def reaction(table, balls):
@@ -282,12 +312,14 @@ def reaction(table, balls):
     balls: the rows of turnovers() to look at. Each of them is compared with its own start, and
     only counts while the ball does not change hands again and the game goes on.
     """
+    columns = ["that moment"] + [f"{seconds} s later" for seconds in LATER]
+    if not len(balls):
+        return pd.DataFrame("-", index=[SUMMARY[metric] for metric in FOLLOWED], columns=columns)
     windows = around(table, balls, FOLLOWED, 0, LATER[-1], balls["lasts"])
     start, since = average(windows).loc[0], average(change(windows)).loc[LATER]
     rows = {SUMMARY[metric]: [f"{start[metric]:.1f}"] + [f"{value:+.1f}" for value in since[metric]]
             for metric in FOLLOWED}
     rows["Balls that still count"] = [f"{count:.0f}" for count in (start["events"], *since["events"])]
-    columns = ["that moment"] + [f"{seconds} s later" for seconds in LATER]
     return pd.DataFrame.from_dict(rows, orient="index", columns=columns)
 
 
@@ -345,8 +377,8 @@ def main(name):
     print("\nBack line without the ball, average of the last 5 minutes:")
     for team in phases:
         table = phases[team]["without"]
-        line = window_means(table, ["line_height"], 5, PHASE_COVERAGE)["line_height"]
-        for word, frame in (("highest", line.idxmax()), ("deepest", line.idxmin())):
+        line = window_means(table, ["line_height"], 5, PHASE_COVERAGE)["line_height"].dropna()
+        for word, frame in (("highest", line.idxmax()), ("deepest", line.idxmin())) if len(line) else ():
             moment = table.loc[frame]
             print(f"  {team} {word}: {line[frame]:.1f} m from own goal line "
                   f"at period {int(moment['period'])}, {mmss(moment['timestamp'])}")
@@ -359,13 +391,13 @@ def main(name):
         for phase in phases[team]:
             rows = seen[team, phase]
             stands = find_places(rows, rows["period"])
-            average = average_places(stands, ["period"])
-            moved[phase] = places_moved(average, 1, 2).mean()
+            average, both = average_places(stands, ["period"]), rows["period"].nunique() == 2
+            moved[phase] = places_moved(average, 1, 2).mean() if both else math.nan
             if phase == "without":
                 print(place_table(average).rename_axis(index=None, columns=team).to_string())
-                elsewhere[team] = changed_places(stands, "period", 1, 2).index
-        print(f"  from P1 to P2 the ten places move by {moved['without']:.1f} m on average, "
-              f"with the ball by {moved['with']:.1f} m")
+                elsewhere[team] = changed_places(stands, "period", 1, 2).index if both else ()
+        print("  from P1 to P2 the ten places move by {without} on average, with the ball by {with}".format_map(
+            {phase: "- (no answer)" if math.isnan(meters) else f"{meters:.1f} m" for phase, meters in moved.items()}))
 
     places = new_places(phases, seen)
     normals, remembered = match_normals(phases, seen, places)
@@ -392,7 +424,11 @@ def main(name):
     context, lengths = context_events(match, events, state), tables["home"].groupby("period")["timestamp"].max() / 60
     apart = {team: {phase: places_apart(remembered[team, phase, 2], remembered[team, phase, 1]).mean()
                     for phase in phases[team]} for team in phases}
-    print_list(all_changes(phases, seen, scores, context, places), lengths, context, apart)
+    could = sight(phases, seen)
+    print_list(all_changes(phases, seen, scores, context, places), lengths, context, apart, could)
+    print("\nWhat could it see? A change is only in this list when there is enough to see before it and after it. At these "
+          "times\nit would be in it in 9 of 10 matches. At all other times there is no decision:")
+    print_sight(could)
 
     print("\nWhat is different after half-time: the whole second half against the whole first one, 1 = the edge\n"
           f"(- = less than {ENOUGH} min of play at the same score, no answer):")
@@ -405,7 +441,7 @@ def main(name):
     for team in phases:
         has_it = ball.loc[phases[team]["with"]["ball_depth"].dropna().index]
         shares = zone_shares(turn(has_it, direction[team]))
-        print(shares.round().astype(int).rename_axis(index=None, columns=team).to_string())
+        print(shares.round().astype("Int64").rename_axis(index=None, columns=team).to_string(na_rep="-"))
 
     won = balls_won(match, owner, state)
     print("\nBalls won in open play:")
@@ -413,7 +449,7 @@ def main(name):
         place = turn(won[won["team"] == team], direction[team])
         thirds = zones(place)["third"].value_counts()
         print(f"  {team}: {len(place)} ({', '.join(f'{third} {thirds[third]}' for third in THIRDS)}), "
-              f"on average {(place['x'] - OWN_GOAL_X).mean():.1f} m from own goal line")
+              + (f"on average {(place['x'] - OWN_GOAL_X).mean():.1f} m from own goal line" if len(place) else "-"))
 
     changes = turnovers(match, owner, state)
     print("\nThe ball changes hands in open play (a team had it for 3 s or longer, then the opponents get it):")
@@ -423,7 +459,7 @@ def main(name):
         back, stopped = soon.get("won back", 0), soon.get("stopped", 0)
         pressure = around(tables[team], lost, ["ball_distance"], 0, SOON, lost["lasts"]).groupby(level="event").mean()
         print(f"  {team} loses it {len(lost)} times; in the next {SOON} s it wins {back} back "
-              f"({back / len(lost):.0%}), {stopped} times the game is stopped, "
+              f"({back / max(len(lost), 1):.0%}), {stopped} times the game is stopped, "
               f"nearest player to the ball {pressure['ball_distance'].mean():.1f} m")
     print("How the teams follow, average while the ball does not change hands again:")
     for team in phases:

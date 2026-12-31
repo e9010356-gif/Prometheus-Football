@@ -9,8 +9,10 @@ import pytest
 
 import main
 from hand_made import a_team
+from prometheus.camera import hide
 from prometheus.change_list import Entry
 from prometheus.normal_profile import match_normals
+from prometheus.schema import BALL
 from small_match import NAME, small_match
 
 
@@ -53,6 +55,72 @@ def test_the_whole_program(capsys, monkeypatch, tmp_path):
     assert away[1] > home[1] and away[3] > home[3]
     assert (tmp_path / "profiles" / f"{NAME}.json").exists()
     assert "  0-1 at period 2, 10:00: goal, away (a5)" in lines
+    assert table_after("What could it see?", lines, 5) == [
+        ["period 1", "period 2"], ["a team drops back by 5 m", "3:00 to 37:00", "half-time to 37:00"],
+        ["a home player goes 15 m somewhere else", "5:00 to 35:00", "half-time to 35:00"],
+        ["an away player goes 15 m somewhere else", "5:00 to 35:00", "half-time to 35:00"],
+        ["everybody in view", "40 of 40 min of play", "40 of 40 min of play"]]
+
+
+def table_after(words, lines, rows):
+    """A printed table as lists of words: the columns are separated by two spaces or more."""
+    begin = next(number for number, line in enumerate(lines) if line.startswith(words)) + 2
+    return [re.split(r"\s{2,}", line.strip()) for line in lines[begin:begin + rows]]
+
+
+NOTHING = [[what, "no decision", "no decision"] for what in (
+    "a team drops back by 5 m", "a home player goes 15 m somewhere else", "an away player goes 15 m somewhere else")]
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize("gone", [
+    pytest.param(lambda match: match["team"] == BALL, id="the ball is never in view"),
+    pytest.param(lambda match: (match["team"] != BALL) & ~match["is_goalkeeper"], id="only the goalkeepers and the ball are"),
+    pytest.param(lambda match: match["frame"] > 0, id="nothing is")])
+def test_when_it_cannot_see_it_says_so(gone, capsys, monkeypatch, tmp_path):
+    # Three things have changed in this match (above). Nobody can see them, so the answer is not "nothing has changed".
+    match = small_match()
+    monkeypatch.setattr(main, "load", lambda name: match._replace(positions=hide(match.positions, gone(match.positions))))
+    monkeypatch.chdir(tmp_path)
+    main.main(NAME)
+    lines = capsys.readouterr().out.splitlines()
+    begin = next(number for number, line in enumerate(lines) if line.startswith("What changes?"))
+    assert lines[begin + 2:begin + 4] == ["  nothing", ""]
+    assert table_after("What could it see?", lines, 5)[1:4] == NOTHING
+    assert lines[-1].startswith("Done in")
+
+
+def test_a_change_that_nobody_could_see_in_the_first_half(capsys, monkeypatch, tmp_path):
+    # Player h7 goes up the pitch at 25:00 of the first half, more than in the usual small match. But the camera is off
+    # from 12:00 on. After half-time he stands somewhere else, and nobody can say since when.
+    match = small_match()
+    positions = match.positions
+    late = (positions["period"] == 1) & (positions["timestamp"] > 1500) | (positions["period"] == 2)
+    side = positions["period"].map({1: 1, 2: -1})
+    positions = positions.assign(x=positions["x"] + 12 * side.where(late & (positions["player_id"] == "h7"), 0))
+    positions = hide(positions, (positions["period"] == 1) & (positions["timestamp"] > 720))
+    monkeypatch.setattr(main, "load", lambda name: match._replace(positions=positions))
+    monkeypatch.chdir(tmp_path)
+    main.main(NAME)
+    lines = capsys.readouterr().out.splitlines()
+    home = next(number for number, line in enumerate(lines) if ". home, at half-time" in line)
+    assert lines[home + 2:home + 5] == ["       h7 goes from middle left to front left, 14 m",
+                                        "       or before that: in the first half nobody could have seen it",
+                                        "       confidence high, known at period 2, 5:00"]
+    assert table_after("What could it see?", lines, 5)[2:] == [
+        ["a home player goes 15 m somewhere else", "no decision", "half-time to 35:00"],
+        ["an away player goes 15 m somewhere else", "no decision", "half-time to 35:00"],
+        ["everybody in view", "12 of 12 min of play", "40 of 40 min of play"]]
+
+
+def test_from_when_on_a_change_of_the_first_half_could_not_be_seen(capsys):
+    # The first half is 47 minutes long. Until 38:00 is as good as it gets, until 30:00 is not.
+    moves = [Entry("home", 2, 0, 0, 0, 6, [MOVE | {"minute": 0, "earliest": 0, "latest": 0}])]
+    for last, text in ((38, None), (30, "in the first half nobody could have seen it after 30:00"), (None, "seen it")):
+        could = pd.DataFrame({"home": [(8, last) if last else None, (0, 40)]}, index=[1, 2])
+        main.print_list(moves, {1: 47.0, 2: 48.3}, CONTEXT, APART, could)
+        more = [line for line in capsys.readouterr().out.splitlines() if "or before that" in line]
+        assert len(more) == bool(text) and all(line.endswith(text) for line in more)
 
 
 @pytest.mark.parametrize("broken, problem", [

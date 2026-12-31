@@ -1,15 +1,16 @@
 """What is normal: on small hand-made halves (hand_made.py)."""
 import json
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from hand_made import FPS, NAMES, SPOTS, a_normal, a_table, a_team, players, swapped
+from hand_made import FPS, NAMES, SPOTS, a_normal, a_table, a_team, out_of_view, players, swapped
 from prometheus.normal_profile import (LIMIT, METRICS, MINUTE_NOISE, PLACE_FLOOR, PLACE_LIMIT, REMEMBERED, START,
-                                       Normal, Play, compare, learn, load_normals, match_normals, minute_noise, mix,
-                                       normal_of_half, normal_over_time, places_apart, save_normals, usual_distance,
-                                       usual_stray)
+                                       Normal, Play, compare, how_far_places, learn, load_normals, match_normals,
+                                       minute_noise, mix, normal_of_half, normal_over_time, places_apart, same_view,
+                                       save_normals, usual_distance, usual_stray)
 from prometheus.places import ENOUGH
 from prometheus.time_windows import between, window_seconds
 
@@ -426,6 +427,52 @@ def test_no_answer_for_the_places():
 def test_nothing_to_compare_with():
     never = learn(a_table([(600, None)]), players(0))
     assert compare(a_normal(60, 40), never, "with").isna().all() and compare(never, never, "with").isna().all()
+
+
+def seen_less(seconds, value, share, column="missing"):
+    """A Normal of play in which somebody was out of view for this share of the time."""
+    return learn(out_of_view(a_table([(seconds, value)]), share=share, column=column), players(max(seconds, ENOUGH)))
+
+
+def test_in_how_much_of_the_play_everybody_is_in_view():
+    own, others = seen_less(600, 40, 0.4), seen_less(600, 40, 0.4, "opponents_missing")
+    assert own.seen == 1 and own.average["width"] == 40              # with one player missing nothing is left out
+    assert own.whole.drop("gk_depth").eq(0.6).all() and own.whole["gk_depth"] == 1
+    assert others.whole["line_opp_gap"] == 0.6 and others.whole.drop("line_opp_gap").eq(1).all()
+    table = a_table([(600, 40)])
+    table.loc[table.index[:750], "gk_depth"] = np.nan                # the camera does not show him at first
+    assert learn(table).whole[["gk_depth", "width"]].tolist() == [0.75, 1]
+
+
+def test_only_the_same_view_can_be_compared():
+    # 0.65 of the play is about as much as all of it, 0.55 is not (confidence.SAME_VIEW).
+    normal = a_normal(600, 40)
+    for share, same in ((0.35, True), (0.45, False)):
+        for now, before in ((seen_less(300, 43, share), normal), (normal, seen_less(300, 43, share))):
+            assert same_view(now, before).drop("gk_depth").eq(same).all() and same_view(now, before)["gk_depth"]
+            distance = compare(now, before, "with")
+            assert distance.drop("gk_depth").notna().eq(same).all() and np.isfinite(distance["gk_depth"])
+            assert np.isnan(how_far_places(now, before, "with")) != same
+    gap_only = compare(seen_less(300, 43, 1, "opponents_missing"), normal, "with")
+    assert np.isnan(gap_only["line_opp_gap"]) and gap_only.drop("line_opp_gap").notna().all()
+    # Two that are both seen like that are alike. And what nobody knows is no reason to be silent.
+    assert compare(seen_less(300, 43, 1), seen_less(600, 40, 1), "with").notna().all()
+    assert compare(seen_less(300, 43, 1), replace(normal, whole=None), "with").notna().all()
+
+
+def test_a_half_does_not_remember_what_was_seen_in_another_way():
+    # After half-time the camera shows less, and the team seems to be 2 m wider. For START minutes the first half counts,
+    # too, and then the second one stands for itself.
+    table, rows = a_team([(1200, 42)])
+    table, first = out_of_view(table), a_normal(600, 40)
+    early, later = (normal_of_half(Play(table, rows), first, "with", until) for until in (START - 1, START))
+    assert early.average["width"] == pytest.approx((840 * 42 + 240 * 40) / 1080) and early.changed == ()
+    assert early.whole["width"] == pytest.approx(240 / 1080) and early.whole["gk_depth"] == 1
+    assert later.average["width"] == 42 and later.whole["width"] == 0 and later.seconds == 900
+    assert "gk_depth" not in later.changed and later.average["gk_depth"] == pytest.approx((900 * 42 + 240 * 40) / 1140)
+    # With the same view as in the first half it is remembered.
+    first = seen_less(600, 40, 1)
+    assert normal_of_half(Play(table, rows), first, "with").average["width"] == pytest.approx((900 * 42 + 240 * 40) / 1140)
 
 
 # ---------------------------------------------------------------- the file

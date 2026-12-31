@@ -7,11 +7,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from hand_made import NAMES, SPOTS, a_table, players, swapped
-from prometheus.changes import (BETWEEN, ENOUGH, EVENT_PRICE, FAR, HALF_TIME_PRICE, NEAR, PLAYER_NOISE,
-                                PLAYER_PRICE, PLAYER_TABLE, PRICE, TABLE, TEAMMATE_PRICE, both_levels, moves_in_half,
-                                own_distances, own_strays, per_minute, place_steps, player_moves, player_series,
-                                remembered, since_last_change, team_changes)
+from hand_made import NAMES, SPOTS, a_table, out_of_view, players, swapped
+from prometheus.changes import (AROUND, BETWEEN, ENOUGH, EVENT_PRICE, FAR, HALF_TIME_PRICE, NEAR, PLAYER_NOISE,
+                                PLAYER_PRICE, PLAYER_TABLE, PRICE, TABLE, TEAMMATE_PRICE, both_levels, in_front_of,
+                                moves_in_half, own_distances, own_strays, per_minute, place_steps, player_moves,
+                                player_series, remembered, same_picture, since_last_change, team_changes, usual_view,
+                                view_around)
+from prometheus.confidence import SAME_VIEW
 from prometheus.lasting import PHASES
 from prometheus.normal_profile import METRICS, MINUTE_NOISE, REMEMBERED
 from prometheus.steps import SHORTEST, Change, find_steps
@@ -48,10 +50,26 @@ def both(metric, minute, size):
 
 def test_one_row_per_minute():
     table = a_table([(30, 10), (30, 20), (45, None), (15, 7), (60, None), (30, 5)])
-    values, play = per_minute(table)
-    assert values.shape == play.shape == (4, len(METRICS))
+    values, play, view = per_minute(table)
+    assert values.shape == play.shape == view.shape[:2] == (4, len(METRICS))
     assert play[:, 0].tolist() == [1, 0.25, 0, 0.5]                   # the last minute has only just begun
     assert values[[0, 1, 3], 0].tolist() == [15, 7, 5] and np.isnan(values[2]).all()
+    assert (view == play[:, :, None]).all()                           # everybody is in view all the time
+
+
+def test_how_much_is_in_view_in_every_minute():
+    # In the second minute one player is out of view for 12 of 60 s. That is no reason to leave out the metrics.
+    table = out_of_view(a_table([(120, 10), (60, None), (30, 10)]), 1, 2, share=0.2)
+    width, gap, keeper = (METRICS.index(metric) for metric in ("width", BETWEEN, "gk_depth"))
+    values, play, view = per_minute(table)
+    assert play[:, width].tolist() == [1, 1, 0, 0.5] and view[:, width].tolist() == [[1, 1], [0.8, 1], [0, 0], [0.5, 0.5]]
+    assert (view[:, gap] == view[:, width]).all() and view[1, keeper].tolist() == [1, 1]     # he was there
+    # A player of the other team only matters for the gap between the teams, and the goalkeeper only for himself.
+    table = out_of_view(a_table([(60, 10)]), share=0.5, column="opponents_missing")
+    table.loc[table.index[:75], "gk_depth"] = np.nan
+    values, play, view = per_minute(table)
+    assert [view[0, metric].tolist() for metric in (width, gap, keeper)] == [[1, 1], [0.5, 1], [0.75, 1]]
+    assert play[0, keeper] == 0.75 and values[0, keeper] == 10
 
 
 def test_how_far_a_series_strays_itself():
@@ -213,16 +231,99 @@ def test_a_change_of_the_first_half_does_not_come_back_at_half_time():
     assert team_changes({"home": halves})[["period", "minute", "also"]].to_numpy().tolist() == [[1, 36, []]]
 
 
+# ---------------------------------------------------------------- the picture changes, and not the team
+
+def seen_less(split, *args, **more):
+    """out_of_view() with the ball and without it."""
+    return {phase: out_of_view(table, *args, **more) for phase, table in split.items()}
+
+
+def test_another_picture_is_no_change():
+    # From 20:00 on the team is 3 usual distances wider. When somebody is out of view since the same minute, nobody knows
+    # whether that is the team or the picture.
+    split = a_half(both("width", 20, 3) | both(BETWEEN, 20, 3))
+    found = team_changes({"home": split})
+    assert found[["minute", "metric"]].to_numpy().tolist() == [[20, "width"], [20, BETWEEN]] and SAME_VIEW == 0.4
+    assert team_changes({"home": seen_less(split, 20)}).empty
+    assert team_changes({"home": seen_less(split, 0, 20)}).empty               # or he is found again
+    assert len(team_changes({"home": seen_less(split, 20, share=0.35)})) == 2  # not for long: that does little harm
+    assert team_changes({"home": seen_less(split, 20, share=0.45)}).empty      # also not halfway between both pictures
+    # When it is one of the opponents, only the gap between the teams is not known any more.
+    assert team_changes({"home": seen_less(split, 20, column="opponents_missing")})["metric"].tolist() == ["width"]
+    # The goalkeeper is measured on his own.
+    split = a_half(both("gk_depth", 20, 3) | both("width", 20, 3))
+    for table in split.values():
+        table.loc[(table["timestamp"] > 1200) & (np.arange(len(table)) % 20 < 9), "gk_depth"] = np.nan
+    assert team_changes({"home": split})["metric"].tolist() == ["width"]
+
+
+def test_with_the_same_picture_all_the_time_nothing_is_lost():
+    # The same player is out of view from the beginning to the end. Nine players tell it as well as ten.
+    split = a_half(both("width", 20, 3))
+    pd.testing.assert_frame_equal(team_changes({"home": seen_less(split)}), team_changes({"home": split}))
+
+
+def test_what_happens_in_the_usual_picture_is_still_found():
+    # The picture gets worse for the last 10 minutes. The change was before that.
+    split = a_half({(phase, "width"): [(12, 3), (30, 5)] for phase in PHASES})
+    assert team_changes({"home": split})["minute"].tolist() == [12, 30]
+    assert team_changes({"home": seen_less(split, 30)})["minute"].tolist() == [12]
+    # For five minutes in between nobody knows anything. That may have been the moment, and it says so.
+    split = a_half(both("width", 20, 3))
+    one, = team_changes({"home": seen_less(split, 17, 24)}).itertuples()
+    assert one.earliest <= 18 and one.latest >= 23 and one.strength > PRICE
+
+
+def test_what_was_seen_in_another_way_is_not_remembered():
+    # The team seems to be much wider after half-time, but there the camera shows less, too.
+    second = a_half({(phase, "width"): [(0, 5), (25, 3)] for phase in PHASES}, period=2)
+    found = team_changes({"home": two_halves(a_half({}), second)})
+    assert found[["period", "minute"]].to_numpy().tolist() == [[2, 0], [2, 25]]
+    for halves in (two_halves(a_half({}), seen_less(second)), two_halves(seen_less(a_half({})), second)):
+        assert team_changes({"home": halves})[["period", "minute"]].to_numpy().tolist() == [[2, 25]]
+    # When only the last minutes of the first half are seen like that, all the others are remembered.
+    found = team_changes({"home": two_halves(seen_less(a_half(both("width", 32, 1)), 32), second)})
+    assert found[["period", "minute", "was_with"]].to_numpy()[0].tolist() == pytest.approx([2, 0, 0])
+
+
+def test_the_view_of_a_single_minute_is_a_matter_of_luck():
+    # Seven minutes of play. In the fourth one nobody is in view, and in the last one the phase is not played.
+    whole, play = np.array([1.0, 1, 1, 0, 1, 1, 0]), np.array([1.0, 1, 1, 1, 1, 1, 0])
+    view = np.stack([whole, play], axis=1)[:, None]
+    assert AROUND == 2 and view_around(view)[:, 0].tolist() == pytest.approx([1, 3 / 4, 4 / 5, 4 / 5, 3 / 4, 2 / 3, 1])
+    assert usual_view(view).tolist() == [3 / 4]         # near it: 2 + 2 · 3/4 + 7/12 minutes. For 4/5 it would be 1/3
+    assert same_picture(play[:, None], view)[:, 0].tolist() == play.tolist()    # a minute like that proves nothing
+    # But three of them in a row are another picture, and with them the minutes beside them.
+    view[2:5, 0, 0] = 0
+    assert view_around(view)[:, 0].tolist() == pytest.approx([2 / 3, 1 / 2, 2 / 5, 2 / 5, 1 / 4, 1 / 3, 1 / 2])
+    assert usual_view(view).tolist() == [2 / 5]
+    # It is about how much was played, not about how many minutes. Here nobody is in view in the last eight of twelve.
+    little = np.stack([np.repeat([1.0, 0], [4, 8]), np.repeat([1.0, 0.1], [4, 8])], axis=1)[:, None]
+    assert usual_view(little)[0] > 0.9
+    # Nothing played at all: nobody knows a usual view, and nothing is left out because of that.
+    assert np.isnan(usual_view(0 * view)).all() and same_picture(play[:, None], 0 * view)[:, 0].tolist() == play.tolist()
+
+
+def test_which_columns_of_the_half_before_count():
+    view = np.ones((5, 2, 2))
+    average, counts = np.array([[40.0, 30]]), np.array([[4.0, 3]])
+    assert in_front_of(view, (average, counts, np.array([1.0, 0.65])))[1].tolist() == [[4, 3]]
+    assert in_front_of(view, (average, counts, np.array([1.0, 0.55])))[1].tolist() == [[4, 0]]
+    assert in_front_of(view, (average, counts, np.array([0.5, 0.5]))) is None
+    assert in_front_of(0 * view, (average, counts, np.array([0.5, 0.5])))[1].tolist() == [[4, 3]]  # nothing seen so far
+
+
 def test_what_a_metric_remembers():
-    values, play = np.arange(20.0).reshape(10, 2), np.full((10, 2), 0.25)
-    series = {metric: (values, play) for metric in ("width", "depth", BETWEEN, "line_height", "ball_depth")}
+    values, play, view = np.arange(20.0).reshape(10, 2), np.full((10, 2), 0.25), np.full((10, 2, 2), 0.25)
+    series = {metric: (values, play, view) for metric in ("width", "depth", BETWEEN, "line_height", "ball_depth")}
 
     def first(**ends):
         """The first minute that is remembered of every metric, after changes that end there."""
         found = {metric: [(Change(end - 1, end, end - 0.5, end, end, "", 50.0), None, None) for end in one]
                  for metric, one in ends.items()}
         minutes = {}
-        for metric, (row, counts) in since_last_change(series, found).items():
+        for metric, (row, counts, seen) in since_last_change(series, found).items():
+            assert seen.tolist() == [1, 1]
             minutes[metric] = int(counts[0, 0] / 0.25)
             assert row[0].tolist() == values[-minutes[metric]:].mean(axis=0).tolist()    # and all of them until half-time
         return [10 - minutes[metric] for metric in series]

@@ -492,7 +492,7 @@ def test_how_far_each_team_is_from_its_normal(real_scores):
             found[team, phase, period] = ((half["score"] > 1).sum(), len(half), round(most["score"], 1),
                                           mmss(most["timestamp"]), most["what"])
     assert found == {
-        ("home", "with", 1): (2, 27, 1.1, "38:00", "line_height"),
+        ("home", "with", 1): (2, 21, 1.1, "38:00", "line_height"),
         ("home", "with", 2): (0, 44, 0.8, "23:00", "line_opp_gap"),
         ("home", "without", 1): (0, 22, 0.9, "47:00", "hull_area"),
         ("home", "without", 2): (7, 44, 1.3, "40:00", "mid_att_gap"),
@@ -505,13 +505,17 @@ def test_how_far_each_team_is_from_its_normal(real_scores):
 
 def test_how_sure_the_answers_are_and_why_there_is_none(real_scores):
     every = pd.concat(real_scores.values())
-    assert every["confidence"].value_counts().to_dict() == {"high": 216, "medium": 42, "low": 16}
+    assert every["confidence"].value_counts().to_dict() == {"high": 215, "medium": 37, "low": 16}
     assert every["no_decision"].value_counts().to_dict() == {"normal not known yet": 60, "too little play": 10,
-                                                             "nothing new": 8}
+                                                             "another view than before": 6, "nothing new": 8}
     assert (every["score"].notna() == every["confidence"].notna()).all()
     assert (every["confidence"].notna() == every["no_decision"].isna()).all()
     # Nearly everybody is in view all the time, so here the confidence only depends on how much is played.
     assert every["seen"].min() == 1 and every.loc[every["confidence"] == "low", "seconds"].max() < 45
+    # "Another view": home player 1 is hurt, he waits at the touchline from 28:19 to 31:08, and nobody measures where he is.
+    # The team plays on with nine others, and nine players are narrower than ten.
+    view = every[every["no_decision"] == "another view than before"]
+    assert set(view["period"]) == {1} and (view["timestamp"] / 60).tolist() == [29, 30, 31, 32, 33, 34]
     # "Nothing new" are the last minutes of the two long stoppages: nobody has the ball there.
     waits = every[every["no_decision"] == "nothing new"]
     assert sorted(set(zip(waits["period"], (waits["timestamp"] / 60).astype(int)))) == [(1, 28), (2, 28)]

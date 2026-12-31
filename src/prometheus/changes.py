@@ -22,6 +22,11 @@ A real series is wilder than a made-up one, and two things make up for that (own
      be alike, and how much they differ tells how far this very series strays.
   2. A wild minute is pulled in. The ball flies over everybody, and for a minute nobody is near it: that is no change.
 
+And sometimes it is not the team that changes, but the picture (Day 37). Somebody zooms in, or loses a player out of
+view, and from then on every average is another one. So only the minutes count in which about as much is in view as in
+most of the half (same_picture). The others are as if nobody had played, and what the first half remembers is forgotten
+when it was seen in another way.
+
 And whoever looks at so many series finds a change in one of them by luck. So the prices are far higher here than for a
 single series. They come from the seven matches, shuffled so that nothing can have changed in them (shuffle.py,
 checks/plot_changes.py and plot_company.py).
@@ -36,6 +41,7 @@ But a player seldom goes to another place out of nothing. With company his step 
 For the metrics of a team the first one was tried, too. It lost as many changes elsewhere as it found there.
 
   metric_series(), player_series()  one half of a match -> one row per minute
+  same_picture()                    the minutes that can be compared with each other
   remembered()                      some minutes as the row in front of the next half
   since_last_change()               what the next half remembers of every metric
   since_last_step()                 and of every player
@@ -45,6 +51,7 @@ For the metrics of a team the first one was tried, too. It lost as many changes 
 import numpy as np
 import pandas as pd
 
+from prometheus.confidence import SAME_VIEW
 from prometheus.lasting import PHASES, REASONS
 from prometheus.match_context import chances
 from prometheus.normal_profile import METRICS, MINUTE_NOISE, REMEMBERED, Play
@@ -66,6 +73,7 @@ TABLE = 40         # how many pairs of minutes the tables count for when a serie
 PLAYER_TABLE = 8   # far fewer for the players: a forward strays much more than a centre-back
 FAR = 3            # usual distances: a minute that is farther from the middle one is pulled in to here
 ENOUGH = 30        # seconds of play: an average place of a player needs so much
+AROUND = 2         # minutes before and after: in a single one it is a matter of luck how much is in view
 BETWEEN = "line_opp_gap"  # the only metric that is measured from one team to the other: when it changes, both see it
 # The metrics that can change, by what that means (the ten places of a team are not one of them)
 KINDS = {kind: [metric for metric in metrics if metric in METRICS and metric != BETWEEN]
@@ -74,15 +82,17 @@ WHEN = ["begin", "end", "minute", "earliest", "latest"]  # the times of a Change
 
 
 def per_minute(half):
-    """One row per minute, one column per metric: (averages, minutes of play behind them).
+    """One row per minute, one column per metric: (averages, minutes of play behind them, the view).
 
     half: the metric table of one phase in one half
+    The view are two numbers: the minutes in which everybody was in view whom the metric needs, and all minutes of play
     """
     play = Play(half)
     marks = rows_until(play.clock, np.arange(np.ceil(play.minutes) + 1))
-    count, total = (np.diff(sums[marks, :-1], axis=0) for sums in (play.count, play.total))
+    count, total, whole = (np.diff(sums[marks, :-1], axis=0) for sums in (play.count, play.total, play.whole))
+    view = np.stack([whole, np.broadcast_to(np.diff(marks)[:, None], whole.shape)], axis=2)
     with np.errstate(invalid="ignore"):  # 0 / 0: nothing was played
-        return total / count, count / play.per_second / 60
+        return total / count, count / play.per_second / 60, view / play.per_second / 60
 
 
 def player_minutes(rows, minutes):
@@ -100,12 +110,12 @@ def player_minutes(rows, minutes):
 
 
 def metric_series(split, period):
-    """{metric: (values, play)} for one half of a team: two columns, with the ball and without it.
+    """{metric: (values, play, view)} for one half of a team: two columns, with the ball and without it.
 
     split: {phase: metric table}
     """
     halves = [per_minute(split[phase][split[phase]["period"] == period]) for phase in PHASES]
-    return {metric: tuple(np.column_stack([half[part][:, column] for half in halves]) for part in (0, 1))
+    return {metric: tuple(np.stack([half[part][:, column] for half in halves], axis=1) for part in (0, 1, 2))
             for column, metric in enumerate(METRICS)}
 
 
@@ -120,6 +130,35 @@ def player_series(split, period, minutes):
         places, play = zip(*(half.get(player, nobody) for half in halves))
         series[player] = np.hstack(places), np.repeat(np.column_stack(play), 2, axis=1)
     return series
+
+
+def view_around(view):
+    """In which share of the play is everybody in view, in every minute and AROUND it? minutes x columns, NaN: no play."""
+    sums = np.concatenate([np.zeros((1, *view.shape[1:])), np.cumsum(view, axis=0)])
+    minutes = np.arange(len(view))
+    around = sums[np.minimum(minutes + AROUND + 1, len(view))] - sums[np.maximum(minutes - AROUND, 0)]
+    with np.errstate(invalid="ignore"):  # 0 / 0
+        return around[..., 0] / around[..., 1]
+
+
+def usual_view(view):
+    """The share that most of the play is like: the one of view_around() with the most play near it, one number per column.
+
+    Not the average, and not the middle one. When somebody zooms in at half of the time, both of them are somewhere in
+    between, and nothing was ever seen in that way. So the nearer a minute is, the more it counts.
+    """
+    share = view_around(view)
+    near = np.clip(1 - np.abs(share[:, None] - share) / (SAME_VIEW / 2), 0, None)  # minute x minute x column
+    most = (np.nan_to_num(near) * view[..., 1]).sum(axis=1).argmax(axis=0)
+    return share[most, np.arange(share.shape[1])]  # NaN: nobody played
+
+
+def same_picture(play, view):
+    """The minutes of play that can be compared with each other. The others count as if nobody had played: 0.
+
+    play, view: from metric_series(), or the first minutes of them
+    """
+    return np.where(np.abs(view_around(view) - usual_view(view)) > SAME_VIEW, 0, play)
 
 
 def own_strays(values, play, table=TABLE):
@@ -178,8 +217,19 @@ def remembered(values, play):
     return average_of(values, play)[None], np.minimum(play.sum(axis=0), REMEMBERED / 60)[None]
 
 
+def in_front_of(view, before):
+    """What the half before says about this one: (average, minutes of play), or None when that is nothing.
+
+    view: of this half, before: from since_last_change(). What was seen in another way then does not count
+    """
+    average, counts, seen = before
+    counts = np.where(np.abs(usual_view(view) - seen) > SAME_VIEW, 0, counts)
+    return (average, counts) if counts.any() else None
+
+
 def since_last_change(series, changes):
-    """What the next half remembers: {metric: remembered()}, every metric as it was in this one since the last change.
+    """What the next half remembers: {metric: (*remembered(), its usual view)}, every metric as it was in this half since
+    the last change.
 
     series: from metric_series(), changes: {metric: what metric_changes() has found in it}
     When a team changes, some of its metrics show it, and others change a little, too, and nobody can see it. So all of
@@ -192,16 +242,19 @@ def since_last_change(series, changes):
         ends = [found[-1][0].end for metric in together if (found := changes.get(metric))]
         for metric in together:
             begin = min(max(ends, default=0), len(series[metric][0]) - SHORTEST)
-            memory[metric] = remembered(*(part[begin:] for part in series[metric]))
+            values, play, view = (part[begin:] for part in series[metric])
+            memory[metric] = *remembered(values, same_picture(play, view)), usual_view(view)
     return memory
 
 
-def metric_changes(metric, values, play, before=None, price=PRICE):
+def metric_changes(metric, values, play, view, before=None, price=PRICE):
     """The changes of a metric of a team: [(Change, its level before, its level after)], in the unit of the metric.
 
-    values, play: from metric_series(), or the first minutes of them; before: from since_last_change(), the half before
+    values, play, view: from metric_series(), or the first minutes of them
+    before: from since_last_change(), the half before
     """
     usual = np.array([MINUTE_NOISE[phase][metric] for phase in PHASES])
+    play, before = same_picture(play, view), before and in_front_of(view, before)
     own, in_front = own_distances(values / usual, play), 0
     if before is not None:  # it is no minute, so it is not pulled in, and does not count in the times. (A metric hardly
         # ever changes by more than FAR usual distances. A player does, so place_misfits() makes it in another way.)

@@ -24,6 +24,7 @@ less play is behind it, the more. In one half this cannot be measured well, so a
   normal_over_time()  the normal of every metric at every moment, as a live match would know it
   usual_distance()    how far an average usually is from the normal when nothing has changed
   minute_noise()      where the numbers in MINUTE_NOISE come from
+  same_view()         was about as much in view in both of two parts? Only then can they be compared (Day 37)
   places_apart()      how far each of the ten places is from where it normally is
   usual_stray()       how far it usually is when nothing has changed
   how_far_places()    the same for all ten together, 1 = the edge
@@ -37,7 +38,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from prometheus.confidence import ENOUGH_SEEN
+from prometheus.confidence import ENOUGH_SEEN, SAME_VIEW
 from prometheus.places import ENOUGH, FROM_CENTRE, find_spots, in_arrays, spots_of
 from prometheus.shape import BACK_LINE
 from prometheus.time_windows import frames_in, milliseconds, rows_until
@@ -85,6 +86,8 @@ class Normal:
     places: pd.DataFrame | None = None  # one row per place: ahead, left, player_id, share (from average_places)
     changed: tuple = ()                 # what is not the same any more as in the half before (from normal_of_half)
     unseen: float = 0.0                 # and how much more play there was, but too few players were in view
+    whole: pd.Series | None = None      # the share of the play in which everybody was in view whom a metric needs, and
+    #                                     the ten for the places. None: nobody knows (a file does not say it)
 
     @property
     def seen(self):
@@ -97,6 +100,18 @@ def so_far(values):
     sums = np.zeros((len(values) + 1, values.shape[1]))
     np.cumsum(values, axis=0, out=sums[1:])
     return sums
+
+
+def everybody_in_view(table):
+    """Is everybody in view whom a metric needs? frame x metric, and as the last one the ten players of the team.
+
+    An average takes a moment with one player out of view (confidence.MISSING). When it is always another one, that
+    does little harm. When it is always the same winger, the team seems to be narrower. The gap to the opponents needs
+    both teams. The goalkeeper is alone: he may be out of the picture while all the others are in it.
+    """
+    ten = (table["missing"] == 0).to_numpy()
+    needs = {"line_opp_gap": ten & (table["opponents_missing"] == 0).to_numpy(), "gk_depth": table["gk_depth"].notna()}
+    return np.column_stack([needs.get(metric, ten) for metric in [*METRICS, "places"]])
 
 
 class Play:
@@ -112,10 +127,11 @@ class Play:
         rows:  the players in the same part, from looks(). Without them only the metrics are known, not the places."""
         self.per_second = frames_in(table, 1 / 60) if len(table) > 1 else np.inf
         self.minutes = table["timestamp"].iloc[-1] / 60 if len(table) else 0  # how far this part goes
-        table = table.loc[table["missing"].notna(), ["timestamp", *METRICS, "n_players"]]  # every frame of the phase
-        self.clock, values = milliseconds(table), table.to_numpy(dtype=float)[:, 1:]
+        table = table[table["missing"].notna()]  # every frame of the phase
+        self.clock, values = milliseconds(table), table[[*METRICS, "n_players"]].to_numpy(dtype=float)
         known = ~np.isnan(values)
         self.total, self.count = so_far(np.where(known, values, 0)), so_far(known)  # frame x metric, and n_players
+        self.whole = so_far(everybody_in_view(table))                               # frame x metric, and the places
         self.looks = None
         if rows is not None:
             self.looks, self.players, self.names = in_arrays(rows)
@@ -128,9 +144,10 @@ class Play:
         frames, seen = last - first, count[-1]  # of this phase, and those with enough players in view
         with np.errstate(invalid="ignore"):     # 0 / 0: nothing has been played
             average = np.where(count >= ENOUGH_SEEN * frames, total / count, np.nan)[:-1]
+            whole = (self.whole[last] - self.whole[first]) / frames
         return Normal(seen / self.per_second, pd.Series(average, index=METRICS),
                       self.places(begin, end, known) if places and self.looks is not None else None,
-                      unseen=(frames - seen) / self.per_second)
+                      unseen=(frames - seen) / self.per_second, whole=pd.Series(whole, index=[*METRICS, "places"]))
 
     def places(self, begin, end, known):
         """The ten places in these minutes, and who stands there most. With fewer than ENOUGH looks: no answer."""
@@ -188,7 +205,11 @@ def mix(before, own, changed=()):
     # What begins anew is less certain. To be on the safe side the whole normal counts as if it all began anew.
     remembered = 0 if len(changed) else min(before.seconds, REMEMBERED)
     unseen = own.unseen + (remembered / before.seen - remembered if remembered else 0)
-    return Normal(own.seconds + remembered, average, places, tuple(changed), unseen)
+    whole = own.whole
+    if whole is not None and before.whole is not None:
+        both = (share * whole + (1 - share) * before.whole).fillna(before.whole)
+        whole = both.where([part not in changed for part in whole.index], whole)
+    return Normal(own.seconds + remembered, average, places, tuple(changed), unseen, whole)
 
 
 def normal_of_half(play, before, phase, until=START, changed=()):
@@ -202,9 +223,10 @@ def normal_of_half(play, before, phase, until=START, changed=()):
     if before is None:
         return own
     if until == START and play.minutes >= START:
-        # Now the half knows itself. What is too far from the half before was changed at half-time: forget that.
-        distance = compare(own, before, phase).abs()
-        changed = [part for part in distance.index if part in changed or distance[part] > 1]
+        # Now the half knows itself. What is too far from the half before was changed at half-time: forget that. And
+        # what was seen in another way then cannot tell anything about this half.
+        distance, same = compare(own, before, phase).abs(), same_view(own, before)
+        changed = [part for part in distance.index if part in changed or distance[part] > 1 or not same[part]]
     return mix(before, own, changed)
 
 
@@ -298,6 +320,16 @@ def minute_noise(table):
     return np.sqrt((pull ** 2).sum() / seconds / 60 * spells / (spells - 1))
 
 
+def same_view(now, normal):
+    """Was about as much in view in both of them? True or False for every metric, and for the places (Day 37).
+
+    now, normal: from learn() or mix(). When nobody knows how much was in view, or nothing was played: True
+    """
+    if now.whole is None or normal.whole is None:
+        return pd.Series(True, index=[*METRICS, "places"])
+    return ~((now.whole - normal.whole).abs() > SAME_VIEW)
+
+
 def places_apart(now, normal):
     """How far each of the ten places is from where it normally is, in meters. now, normal: from learn() or mix().
 
@@ -324,7 +356,7 @@ def how_far_places(now, normal, phase):
     Each of them is measured against how far it usually strays. The rest is explained in compare().
     """
     far = places_apart(now, normal)
-    if far.empty:
+    if far.empty or not same_view(now, normal)["places"]:
         return np.nan
     strays = far.to_numpy() / usual_stray(far.index, phase, now.seconds, normal.seconds)
     return np.sqrt((strays ** 2).mean()) / PLACE_LIMIT
@@ -338,10 +370,12 @@ def compare(now, normal, phase):
 
     1 is the edge: a metric is LIMIT usual distances away, or the places PLACE_LIMIT. When nothing has changed, all
     values together are nearer than that in 19 of 20 moments. A minus says that a metric is smaller than normal. The
-    value of the places has no sign: it is the distance of all ten (how_far_places).
+    value of the places has no sign: it is the distance of all ten (how_far_places). No answer (NaN) for whatever was
+    not seen in the same way in both of them (same_view).
     """
     distance = (now.average - normal.average) / usual_distance(phase, now.seconds, normal.seconds) / LIMIT
-    return pd.Series([*distance.to_numpy(), how_far_places(now, normal, phase)], index=[*METRICS, "places"])
+    return pd.Series([*distance.to_numpy(), how_far_places(now, normal, phase)],
+                     index=[*METRICS, "places"]).where(same_view(now, normal))
 
 
 # ---------------------------------------------------------------- the file

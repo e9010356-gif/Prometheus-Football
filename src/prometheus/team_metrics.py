@@ -4,7 +4,7 @@ Everything after this (windows, phases, normal profile, change detection)
 starts from the same table: one row per frame, one column per metric, each
 team in its own view (own goal on the left, attacking to the right). The
 table joins shape.py and goalkeeper.py and adds three metrics that need more
-than the players of one team, and one number that tells how much of the team
+than the players of one team, and two numbers that tell how much of both teams
 is in view:
 
   line_opp_gap   distance along the pitch from the team's back line up to the
@@ -24,6 +24,7 @@ is in view:
   missing        how many of its outfield players are on the pitch but out of
                  view (Day 24). With more than MISSING of them the other
                  columns are empty: a width without the left winger is wrong.
+  opponents_missing  the same number of the other team (Day 37)
 """
 from prometheus.confidence import MISSING
 from prometheus.goalkeeper import goalkeeper_series
@@ -63,4 +64,5 @@ def match_metrics(match, direction=None):
         table["line_opp_gap"] = table["line_opp_gap"].where(enough[OPPONENT[team]])  # this one needs both teams
         rest = table.columns.difference([*clock, "missing"], sort=False)
         table[rest] = table[rest].astype({"n_players": float}).where(enough[team])  # float: it can be empty (NaN)
+        table["opponents_missing"] = tables[OPPONENT[team]]["missing"]
     return tables

@@ -30,8 +30,8 @@ import numpy as np
 import pandas as pd
 from plot_lasting import in_another_way, measure, score, what_to_do
 
-from prometheus.changes import (BETWEEN, KINDS, PRICE, both_levels, metric_changes, metric_series, own_distances,
-                                own_strays, since_last_change, team_changes)
+from prometheus.changes import (BETWEEN, KINDS, PRICE, both_levels, in_front_of, metric_changes, metric_series,
+                                own_distances, own_strays, same_picture, since_last_change, team_changes)
 from prometheus.display import NAMES
 from prometheus.drawing import save, show
 from prometheus.lasting import PHASES, episodes
@@ -127,18 +127,22 @@ FINDS = {
 
 
 def in_meters(values, play, before):
-    """metric_changes() wants a metric in its own unit. In usual distances all are alike, so let it be the width."""
+    """metric_changes() wants a metric in its own unit. In usual distances all are alike, so let it be the width. Only what
+    can be compared is left here, so the view is the same in every minute."""
     usual = USUAL[TEAM.index("width")]
-    return values * usual, play, None if before is None else (before[0] * usual, before[1])
+    return values * usual, play, np.ones((*play.shape, 2)), None if before is None else (before[0] * usual, before[1], 1)
 
 
 def halves(split):
     """Every half of a team: {period: [(values, play, before) of each of TEAM, in usual distances]}."""
     result, before = {}, None
     for period in split["with"]["period"].unique():
-        series = metric_series(split, period)
-        result[period] = [(series[metric][0] / usual, series[metric][1], (before[metric][0] / usual, before[metric][1])
-                           if before else None) for metric, usual in zip(TEAM, USUAL)]
+        series, result[period] = metric_series(split, period), []
+        for metric, usual in zip(TEAM, USUAL):
+            values, play, view = series[metric]
+            memory = before and in_front_of(view, before[metric])
+            result[period].append((values / usual, same_picture(play, view),
+                                   None if memory is None else (memory[0] / usual, memory[1])))
         before = half_before(series, before)
     return result
 
@@ -250,8 +254,8 @@ def compare_both(change, series):
 
 def draw_change(ax, change, split, context, club):
     """One change of a team, minute by minute: its best metric, the line that is found, and what happens around it."""
-    values, play = metric_series(split, change.period)[change.metric]
-    before = half_before(metric_series(split, 1))[change.metric] if change.period == 2 else None
+    values, play, view = metric_series(split, change.period)[change.metric]
+    before = in_front_of(view, half_before(metric_series(split, 1))[change.metric]) if change.period == 2 else None
     minutes, clock = len(values), np.arange(len(values)) + 0.5
     ax.axvspan(change.earliest, change.latest, color=FOUND, alpha=0.13, linewidth=0, zorder=0)
     rows, weight, in_front = (values, play, 0) if before is None else (
