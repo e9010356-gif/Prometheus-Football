@@ -7,7 +7,8 @@ and without the ball: the average of every metric, and the ten places with whoev
      went on learning, it would follow a slow change, and nobody would ever notice one.
   2. The second half does not begin with nothing. It remembers the whole first half, which counts like REMEMBERED
      seconds of its own play: in the first minutes that is nearly all there is, after START minutes about half.
-     Only what the team has changed at half-time is not remembered any more (Day 23).
+     Only what the team has changed at half-time is not remembered any more (Day 23). After START minutes the half
+     sees for itself what that is. When all ten places have changed, half_time.py often knows it sooner (Day 34).
   3. The minutes that are judged are never a part of the normal. For an average of the last 5 minutes, the normal
      ends 5 minutes ago.
 
@@ -25,6 +26,7 @@ less play is behind it, the more. In one half this cannot be measured well, so a
   minute_noise()      where the numbers in MINUTE_NOISE come from
   places_apart()      how far each of the ten places is from where it normally is
   usual_stray()       how far it usually is when nothing has changed
+  how_far_places()    the same for all ten together, 1 = the edge
   compare()           how far one part of a match is from the normal: every metric and the places, 1 = the edge
   save_normals(), load_normals()  a JSON file: the second half and later matches can begin with it
 """
@@ -176,48 +178,52 @@ def mix(before, own, changed=()):
     average = (share * own.average + (1 - share) * before.average).fillna(own.average).fillna(before.average)
     average = average.where([metric not in changed for metric in METRICS], own.average)
     places = own.places
-    if places is None or places["share"].isna().all():
-        places = before.places
-    # After a red card there are fewer places, and place 3 is not the same one any more.
-    elif "places" not in changed and before.places is not None and places.index.equals(before.places.dropna().index):
-        both = share * spots_of(places) + (1 - share) * spots_of(before.places)
-        places = places.assign(**dict(zip(FROM_CENTRE, both.T)))
+    if "places" not in changed:
+        if places is None or places["share"].isna().all():
+            places = before.places
+        # After a red card there are fewer places, and place 3 is not the same one any more.
+        elif before.places is not None and places.index.equals(before.places.dropna().index):
+            both = share * spots_of(places) + (1 - share) * spots_of(before.places)
+            places = places.assign(**dict(zip(FROM_CENTRE, both.T)))
     # What begins anew is less certain. To be on the safe side the whole normal counts as if it all began anew.
     remembered = 0 if len(changed) else min(before.seconds, REMEMBERED)
     unseen = own.unseen + (remembered / before.seen - remembered if remembered else 0)
     return Normal(own.seconds + remembered, average, places, tuple(changed), unseen)
 
 
-def normal_of_half(play, before, phase, until=START):
+def normal_of_half(play, before, phase, until=START, changed=()):
     """The normal of a half as it is known after minute `until`, at most START: after that it stays as it is.
 
-    play:   the Play of this half
-    before: the Normal that is remembered, or None
+    play:    the Play of this half
+    before:  the Normal that is remembered, or None
+    changed: what is known already not to be the same any more as in the half before (half_time.new_places)
     """
     own = play.learn(0, until, before)
     if before is None:
         return own
-    if until < START or play.minutes < START:  # not yet, or the match is still going on
-        return mix(before, own)
-    # Now the half knows itself. What is too far from the half before was changed at half-time: forget that.
-    distance = compare(own, before, phase).abs()
-    return mix(before, own, distance.index[distance > 1])
+    if until == START and play.minutes >= START:
+        # Now the half knows itself. What is too far from the half before was changed at half-time: forget that.
+        distance = compare(own, before, phase).abs()
+        changed = [part for part in distance.index if part in changed or distance[part] > 1]
+    return mix(before, own, changed)
 
 
-def match_normals(phases, seen):
+def match_normals(phases, seen, new_places=()):
     """The normal of both teams in a whole match, twice, each time as {(team, phase, period): Normal}.
 
     The first one is what counts in each half after its first START minutes (normal_of_half). The second one is
     learned from whole halves: that is what the next half and later matches remember.
 
     phases: from phase_tables(), seen: the rows of looks() for the same tables, {(team, phase): rows}
+    new_places: the teams that stand in another way since half-time (half_time.new_places)
     """
     counts, remembered = {}, {}
     for (team, phase), players in seen.items():
         before = None
         for period, half in phases[team][phase].groupby("period"):
             play = Play(half, players[players["period"] == period])
-            counts[team, phase, period] = normal_of_half(play, before, phase)
+            counts[team, phase, period] = normal_of_half(play, before, phase,
+                                                         changed=("places",) if team in new_places else ())
             before = remembered[team, phase, period] = play.learn(known=before)
     return counts, remembered
 
@@ -312,6 +318,18 @@ def usual_stray(places, phase, seconds, learned_from):
     return np.hypot(noise * uncertainty(seconds, learned_from), PLACE_FLOOR)
 
 
+def how_far_places(now, normal, phase):
+    """How far the ten places are from the normal ones, all together: 1 is the edge. No answer: NaN.
+
+    Each of them is measured against how far it usually strays. The rest is explained in compare().
+    """
+    far = places_apart(now, normal)
+    if far.empty:
+        return np.nan
+    strays = far.to_numpy() / usual_stray(far.index, phase, now.seconds, normal.seconds)
+    return np.sqrt((strays ** 2).mean()) / PLACE_LIMIT
+
+
 def compare(now, normal, phase):
     """How far is one part of a match from the normal? One value per metric, and one for the ten places ("places").
 
@@ -320,13 +338,10 @@ def compare(now, normal, phase):
 
     1 is the edge: a metric is LIMIT usual distances away, or the places PLACE_LIMIT. When nothing has changed, all
     values together are nearer than that in 19 of 20 moments. A minus says that a metric is smaller than normal. The
-    value of the places has no sign: it is the distance of all ten, each measured against how far it usually strays.
+    value of the places has no sign: it is the distance of all ten (how_far_places).
     """
     distance = (now.average - normal.average) / usual_distance(phase, now.seconds, normal.seconds) / LIMIT
-    far = places_apart(now, normal)
-    strays = far.to_numpy() / usual_stray(far.index, phase, now.seconds, normal.seconds)
-    places = np.sqrt((strays ** 2).mean()) / PLACE_LIMIT if len(far) else np.nan
-    return pd.Series([*distance.to_numpy(), places], index=[*METRICS, "places"])
+    return pd.Series([*distance.to_numpy(), how_far_places(now, normal, phase)], index=[*METRICS, "places"])
 
 
 # ---------------------------------------------------------------- the file

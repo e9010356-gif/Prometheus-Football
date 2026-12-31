@@ -224,6 +224,16 @@ def test_the_second_half_is_first_judged_by_the_first_one():
     assert (second.loc[1200:, "score"] < 1e-9).all()
 
 
+def test_when_it_is_known_that_the_team_stands_in_another_way_that_is_its_normal():
+    # half_time.new_places() has said so after 7 minutes. From then on only this half tells where the places are.
+    team = a_team([(1500, 40)], [(1800, 40, DROPPED)])
+    scores, usual = (deviation(*team, "without", new_places=known) for known in (7, None))
+    second = scores[scores["period"] == 2].set_index("timestamp")
+    pd.testing.assert_frame_equal(scores.iloc[:-24], usual.iloc[:-24])
+    assert (second.loc[:360, "score"] > 0.8).all() and (second.loc[420:, "score"] < 1e-9).all()
+    assert usual.iloc[-24][["timestamp", "what"]].tolist() == [420, "places"] and usual.iloc[-24]["score"] > 0.7
+
+
 def test_whole_halves_and_what_is_different():
     first, second = whole_halves(*a_team([(1200, 40)], [(1200, 40, DROPPED)])).values()
     assert (first.seconds, second.seconds) == (1200, 1200)
@@ -279,6 +289,12 @@ def test_a_live_match_gives_the_same():
     for frames in (7000, 12000):
         so_far = table.iloc[:frames]
         live = deviation(so_far, rows[rows["frame"] <= so_far.index[-1]], "with")
+        pd.testing.assert_frame_equal(live, everything.loc[:so_far.index[-1]])
+    # Also when it becomes known in the ninth minute of the second half. Before that a live match cannot say it.
+    everything, half_time = deviation(table, rows, "with", new_places=9), (table["period"] == 1).sum()
+    for minute in (8.99, 9, 20):
+        so_far = table.iloc[:half_time + round(minute * 300)]
+        live = deviation(so_far, rows[rows["frame"] <= so_far.index[-1]], "with", new_places=9 if minute >= 9 else None)
         pd.testing.assert_frame_equal(live, everything.loc[:so_far.index[-1]])
 
 

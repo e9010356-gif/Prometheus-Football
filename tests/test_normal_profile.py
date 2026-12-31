@@ -228,6 +228,20 @@ def test_a_change_at_half_time_is_not_mixed():
     assert normal_of_half(Play(table, rows), first, "without").changed == ()
 
 
+def test_what_is_known_sooner_is_not_mixed_from_then_on():
+    # After 6 minutes it is known that the team stands in another way (half_time.py). The metrics are mixed as ever.
+    first, (table, rows) = a_normal(600, 40), a_team([(1200, 45, DROPPED)])
+    normal = normal_of_half(Play(table, rows), first, "without", 6, ("places",))
+    assert normal.changed == ("places",) and normal.seconds == 360
+    assert normal.places.loc[5, "ahead"] == -9
+    assert normal.average["width"] == pytest.approx((360 * 45 + 240 * 40) / 600)
+    # Places need 30 s of play. Before that nobody knows them, and the old ones are not told either.
+    assert normal_of_half(Play(table, rows), first, "without", 0.4, ("places",)).places["share"].isna().all()
+    # In the end the half asks once more what has changed, but what was known already stays known.
+    table, rows = a_team([(1200, 40, SPOTS + (DROPPED - SPOTS) / 4)])
+    assert normal_of_half(Play(table, rows), first, "without", START, ("places",)).changed == ("places",)
+
+
 def test_a_whole_match_with_a_change_at_half_time():
     # The midfield drops, and the metrics by 0.8 m: that is much for the pressure and nothing for the others.
     table, rows = a_team([(1200, 40)], [(1200, 39.2, DROPPED)])
@@ -237,6 +251,11 @@ def test_a_whole_match_with_a_change_at_half_time():
     assert second.average["ball_distance"] == pytest.approx(39.2)
     assert second.average["width"] == pytest.approx((900 * 39.2 + 240 * 40) / 1140)
     assert remembered["home", "with", 2].changed == () and remembered["home", "with", 2].seconds == 1200
+    # 2 m would not be enough for the places. But when both phases together have said so, it counts.
+    table, rows = a_team([(1200, 40)], [(1200, 40, SPOTS + (DROPPED - SPOTS) / 4)])
+    for known, changed in (((), ()), ({"home": 6}, ("places",)), ({"away": 6}, ())):
+        counts, _ = match_normals({"home": {"with": table}}, {("home", "with"): rows}, known)
+        assert (counts["home", "with", 1].changed, counts["home", "with", 2].changed) == ((), changed)
 
 
 # ---------------------------------------------------------------- the normal at every moment

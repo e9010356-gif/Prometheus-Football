@@ -9,6 +9,7 @@ import pytest
 from prometheus import matches
 from prometheus.changes import player_moves, team_changes
 from prometheus.dfl_adapter import load_match, written_down
+from prometheus.half_time import new_places
 from prometheus.normal_profile import match_normals, places_apart
 from prometheus.phases import phase_tables, play_state
 from prometheus.places import changed_places, find_places, looks
@@ -21,7 +22,7 @@ NAME = "J03WOY"
 
 @pytest.fixture(scope="module")
 def rostock():
-    """The match, who has the ball, and what is normal for Rostock in each half."""
+    """The match, who has the ball, the tables of Rostock, and what is normal for it in each half."""
     if not matches.is_here(NAME):
         pytest.skip("The Bundesliga matches are not in data/raw (python get_data.py bundesliga)")
     path, = matches.paths(NAME)
@@ -30,7 +31,7 @@ def rostock():
     phases = {"away": phase_tables(match_metrics(match), owner, play_state(match))["away"]}
     view = turn(match, attack_direction(match, "away"))
     seen = {("away", phase): looks(view, table, "away") for phase, table in phases["away"].items()}
-    return path, owner, seen, *match_normals(phases, seen)
+    return path, owner, phases, seen, *match_normals(phases, seen)
 
 
 def test_the_rule_and_dfl_agree_who_has_the_ball(rostock):
@@ -46,8 +47,7 @@ def test_the_rule_and_dfl_agree_who_has_the_ball(rostock):
 
 def test_rostock_has_another_formation_after_half_time(rostock):
     # "One of three defenders moved into midfield at half-time" (ddorf-aktuell.de, 10 September 2022). It is number 34.
-    # The system knows it after 15 minutes of the second half. Two seconds later number 34 scores.
-    _, _, seen, normals, remembered = rostock
+    _, _, _, seen, normals, remembered = rostock
     apart = {phase: places_apart(remembered["away", phase, 2], remembered["away", phase, 1]).mean()
              for phase in ("with", "without")}
     assert apart == pytest.approx({"with": 8.5, "without": 4.8}, abs=0.05)
@@ -56,6 +56,26 @@ def test_rostock_has_another_formation_after_half_time(rostock):
     moved = changed_places(find_places(rows, rows["period"]), "period", 1, 2)
     was, now = moved.loc["34 Lukas Fröde"]
     assert was <= 3 < now                                            # out of the back line
+
+
+def test_a_live_match_knows_after_six_minutes_that_rostock_has_changed(rostock):
+    # And it names the defender. He scores in this half, after 15:02. Until Day 33 it took 15 minutes to know anything.
+    _, _, phases, seen, *_ = rostock
+
+    def after(minutes):
+        def so_far(rows):
+            return rows[(rows["period"] == 1) | (rows["timestamp"] <= 60 * minutes)]
+
+        split = {"away": {phase: so_far(table) for phase, table in phases["away"].items()}}
+        looks_so_far = {key: so_far(rows) for key, rows in seen.items()}
+        known = new_places(split, looks_so_far)
+        moves = player_moves(looks_so_far, split, new_places=known)
+        return known, moves.loc[(moves["period"] == 2) & (moves["minute"] == 0), "player_id"].tolist()
+
+    assert after(5) == ({}, [])
+    assert after(6) == ({"away": 6}, ["34 Lukas Fröde", "5 R. van Drongelen"])
+    assert after(50) == ({"away": 6}, ["21 Anderson Lucoqui", "27 Frederic Ananou", "34 Lukas Fröde",
+                                       "5 R. van Drongelen"])
 
 
 @pytest.fixture(scope="module")
@@ -76,8 +96,8 @@ def test_the_players_who_go_to_another_place_against_nuernberg(nuernberg):
     found = player_moves(seen, phases)
     assert found[["team", "player_id", "period", "earliest", "latest"]].to_numpy().tolist() == [
         ["home", "8 M. Karbownik", 2, 17, 18], ["away", "36 L. Schleimer", 2, 33, 33],
-        ["away", "4 James Lawrence", 2, 29, 35], ["home", "31 M. Sobottka", 2, 44, 44], ["home", "5 C. Klarer", 2, 44, 44]]
-    sobottka, klarer = found.iloc[3], found.iloc[4]
+        ["home", "31 M. Sobottka", 2, 44, 44], ["home", "5 C. Klarer", 2, 44, 44]]
+    sobottka, klarer = found.iloc[2], found.iloc[3]
     assert klarer["was_ahead"] < -10 and klarer["now_ahead"] > 15
     assert sobottka["was_ahead"] > -5 and sobottka["now_ahead"] == pytest.approx(klarer["was_ahead"], abs=3)
 

@@ -24,6 +24,8 @@ deviation        how far a team is from its normal at every moment, because of w
 lasting          does it last, or is it only some minutes that mean nothing?
 steps            when does a series change, and how sure is that moment?
 changes          when does a team change, and what: the steps of its metrics, and players who go to another place
+half_time        does a team stand in another way since half-time, and how soon is that known?
+change_list      everything that changes in a match in one list: when, who, what, how sure, and since when it is known
 shuffle          matches in which nothing changes, to count false alarms
 camera           a match as a camera would see it, to find out how much has to be in view
 pitch            the size of the pitch and its markings

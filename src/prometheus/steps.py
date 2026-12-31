@@ -40,6 +40,8 @@ GOES_ON = 5   # minutes: a slow change that has not reached its new level yet ha
 SLOW = 10     # minutes from one level to the other: that is little by little
 TELL = 4      # so much better the line has to be with a slow change, or with a step, to say which one it was. Of the
 #               sudden changes 1 in 30 is called slow then, and of the slow ones 1 in 100 sudden (checks/plot_slow.py)
+OF_A_STEP = [("minute", int), ("earliest", int), ("latest", int), ("strength", float)]  # the columns of find_steps()
+NO_STEPS = pd.DataFrame(np.array([], dtype=OF_A_STEP))
 
 
 def misfits(values, play):
@@ -105,15 +107,20 @@ def find_steps(values, play, price=None, shortest=SHORTEST):
       strength          how much worse the line would be without this step: more than the price
     """
     values, play = as_columns(values, play)
-    apart, steps = misfits(values, play), []
-    borders = cheapest_line(apart, usual_price(values.shape[1]) if price is None else price, shortest, shortest)
+    return steps_in(misfits(values, play), usual_price(values.shape[1]) if price is None else price, shortest, shortest)
+
+
+def steps_in(apart, price, shortest=SHORTEST, first=SHORTEST):
+    """The same when the misfits are known already, for whoever asks with several prices. first: from cheapest_line()"""
+    borders, steps = cheapest_line(apart, price, shortest, first), []
+    if len(borders) == 2:
+        return NO_STEPS
     for before, step, after in zip(borders, borders[1:], borders[2:]):
-        others = np.arange(before + shortest, after - shortest + 1)
+        others = np.arange(before + shortest if before else first, after - shortest + 1)
         costs, own = apart[before, others] + apart[others, after], apart[before, step] + apart[step, after]
         possible = others[costs <= own + DOUBT]
         steps.append((step, possible[0], possible[-1], apart[before, after] - own))
-    columns = [("minute", int), ("earliest", int), ("latest", int), ("strength", float)]
-    return pd.DataFrame(np.array(steps, dtype=columns))
+    return pd.DataFrame(np.array(steps, dtype=OF_A_STEP))
 
 
 class Change(NamedTuple):

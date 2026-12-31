@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from prometheus.change_list import all_changes
 from prometheus.changes import PLAYER_PRICE, player_moves, team_changes
 from prometheus.deviation import WHERE, by_kind, deviation, farthest, runs_outside, typical, whole_halves
 from prometheus.display import mmss, reason
@@ -643,11 +644,30 @@ def test_the_players_who_go_to_another_place(real_looks, real_phases, real_conte
         ["away", "Player17", 1, 40, 40],   # beside 17 moves a little, 17 goes to the other side,
         ["away", "Player22", 1, 33, 43],   # 22 drops back into the place that he leaves,
         ["away", "Player18", 1, 41, 42],   # and 18 follows after the next stoppage
-        ["home", "Player5", 2, 26, 29]]    # a home substitution at 26:23
-    assert found["meters"].round().tolist() == [21, 5, 28, 9, 37, 16]
-    # Only four of them are clear without any company.
-    alone = player_moves(real_looks, real_phases, event=PLAYER_PRICE, beside=PLAYER_PRICE)
-    assert alone["player_id"].tolist() == ["Player7", "Player17", "Player18", "Player5"]
+        ["away", "Player20", 2, 0, 0],     # at half-time 20 drops back into the defence,
+        ["away", "Player21", 2, 0, 0],     # 21 closes the gap in midfield,
+        ["away", "Player22", 2, 0, 0],     # and 22 goes up the wing again
+        ["away", "Player18", 2, 25, 25],
+        ["home", "Player5", 2, 25, 29]]    # a home substitution at 26:23
+    assert found["meters"].round().tolist() == [21, 5, 28, 9, 37, 11, 8, 7, 16, 15]
+    # Three of them are not clear without a teammate, or without half-time.
+    alone = player_moves(real_looks, real_phases, event=PLAYER_PRICE, beside=PLAYER_PRICE, half_time=PLAYER_PRICE)
+    assert alone["player_id"].tolist() == [f"Player{number}" for number in (7, 17, 18, 20, 21, 18, 5)]
+
+
+def test_everything_that_changes_in_one_list(real_phases, real_looks, real_scores, real_context):
+    entries = all_changes(real_phases, real_looks, real_scores, real_context)
+    assert [(one.team, one.period, one.minute, [move["player_id"] for move in one.moves], one.known)
+            for one in entries] == [
+        ("home", 1, 26, ["Player7"], 40),
+        ("away", 1, 40, ["Player16", "Player17", "Player22", "Player18"], 45),      # the change of tactics at 40:03
+        ("away", 2, 0, ["Player20", "Player21", "Player22"], 3),
+        ("away", 2, 25, ["Player18"], 36),
+        ("home", 2, 26, ["Player5"], 33)]
+    assert not any(one.metrics or one.lasts or one.places for one in entries)
+    # The count has seen the change of tactics, too, but it comes only two minutes before the half is over.
+    assert [[count["points"] for count in one.counted] for one in entries] == [[], [6], [], [], []]
+    assert [one.confidence for one in entries] == ["high", "high", "high", "high", "high"]
 
 
 def test_no_metric_of_the_teams_changes(real_phases):

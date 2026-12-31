@@ -9,10 +9,11 @@ With the ball and without it are two columns of the same series. They are made o
 both change at the same time, that is two proofs of one change. It finds small changes much sooner than looking at one
 of them alone.
 
-The second half of a team does not begin with nothing. It remembers the first one, like the normal does
-(normal_profile.py): as one row in front of its minutes, which counts for four minutes of play at most. So a team that
-is narrower than before from the first minutes on is seen, too. A player only makes steps, and he begins anew: where he
-stands is not a matter of more or less, he stands on one place or on another.
+The second half does not begin with nothing. It remembers the first one, like the normal does (normal_profile.py): as
+one row in front of its minutes, which counts for four minutes of play at most. So what is different from the first
+minutes on is seen, too. For a team this row is the whole first half, for a player it is what he did since his last
+step (Day 34). He only makes steps: where he stands is not a matter of more or less, he stands on one place or on
+another. A step in minute 0 of the second half says that he stands elsewhere since half-time.
 
 A real series is wilder than a made-up one, and two things make up for that (own_distances):
 
@@ -29,11 +30,13 @@ But a player seldom goes to another place out of nothing. With company his step 
   1. Something happens in the same minute that gives his coach a reason or a chance: a goal, a substitution ...
      (match_context.chances). Half of all clear steps are there, in a seventh of the time.
   2. A teammate goes to another place, and that is clear without him. Who leaves his place makes room for somebody else.
+  3. It is half-time. The coach has everybody around him, and it is only one moment of the match (Day 34).
 
 For the metrics of a team the first one was tried, too. It lost as many changes elsewhere as it found there.
 
   metric_series(), player_series()  one half of a match -> one row per minute
   remembered()                      one half as the row in front of the next one
+  since_last_step()                 what the next half remembers of every player
   metric_changes(), place_steps()   the changes of one of these series
   moves_in_half()                   the steps of all players of a team: everybody alone, and then beside each other
 """
@@ -44,14 +47,16 @@ from prometheus.lasting import PHASES, REASONS
 from prometheus.match_context import chances
 from prometheus.normal_profile import METRICS, MINUTE_NOISE, REMEMBERED, Play
 from prometheus.places import FROM_CENTRE
-from prometheus.steps import SHORTEST, find_changes, find_steps
+from prometheus.steps import SHORTEST, as_columns, cheapest_line, find_changes, misfits, steps_in
 from prometheus.time_windows import milliseconds, rows_until
 
 PRICE = 34         # of a change in a metric of a team
 PLAYER_PRICE = 97  # and in the place of a player. Players swap places all the time, and then they swap back
 EVENT_PRICE = 80   # the same in a minute that gives the coach a reason or a chance
 TEAMMATE_PRICE = 50  # the same when a teammate goes to another place, at most NEAR minutes from this one
+HALF_TIME_PRICE = 60  # the same at half-time. So a change of 12 m is known after 10 minutes in 82% instead of 53%
 NEAR = 2
+AT_HALF_TIME = {0, 1}  # minutes of the second half. The averages know a moment only to the minute
 # How far the average place of a player in one minute of play usually strays, in meters: (ahead, left). Measured like
 # own_distances() does it, in all halves of the seven matches together.
 PLAYER_NOISE = {"with": (2.1, 2.6), "without": (1.9, 2.1)}
@@ -128,12 +133,12 @@ def own_strays(values, play, table=TABLE):
     return strays
 
 
-def own_distances(values, play, table=TABLE):
-    """The same values in units in which this very series strays by about 1, and wild minutes pulled in.
+def pulled_in(values, play, strays):
+    """The same values, but no minute is farther from the middle one than FAR usual distances.
 
-    The arguments are those of own_strays().
+    strays: from own_strays(), one per column. With little play behind it a minute may be farther away
     """
-    result, strays = np.full(values.shape, np.nan), own_strays(values, play, table)
+    result = np.full(values.shape, np.nan)
     for column in range(values.shape[1]):
         known = play[:, column] > 0
         if not known.any():
@@ -142,8 +147,17 @@ def own_distances(values, play, table=TABLE):
         order = np.argsort(own, kind="stable")
         half_way = np.searchsorted(np.cumsum(weight[order]), weight.sum() / 2)
         middle, far = own[order][half_way], FAR * strays[column] / np.sqrt(weight)
-        result[known, column] = np.clip(own, middle - far, middle + far) / strays[column]
+        result[known, column] = np.clip(own, middle - far, middle + far)
     return result
+
+
+def own_distances(values, play, table=TABLE):
+    """The same values in units in which this very series strays by about 1, and wild minutes pulled in.
+
+    The arguments are those of own_strays().
+    """
+    strays = own_strays(values, play, table)
+    return pulled_in(values, play, strays) / strays
 
 
 def average_of(values, play):
@@ -167,7 +181,8 @@ def metric_changes(metric, values, play, before=None, price=PRICE):
     """
     usual = np.array([MINUTE_NOISE[phase][metric] for phase in PHASES])
     own, in_front = own_distances(values / usual, play), 0
-    if before is not None:  # it is no minute, so it is not pulled in, and does not count in the times
+    if before is not None:  # it is no minute, so it is not pulled in, and does not count in the times. (A metric hardly
+        # ever changes by more than FAR usual distances. A player does, so place_misfits() makes it in another way.)
         average, counts = before
         own = np.vstack([average / usual / own_strays(values / usual, play), own])
         values, play, in_front = np.vstack([average, values]), np.vstack([counts, play]), 1
@@ -178,47 +193,82 @@ def metric_changes(metric, values, play, before=None, price=PRICE):
             for a, b, one in zip(froms, tos, changes)]
 
 
-def place_steps(values, play, price=PLAYER_PRICE, offers=()):
-    """The steps of the place of a player. values, play: from player_series(), or the first minutes of them.
+def place_misfits(values, play, before=None):
+    """steps.misfits() of the place of a player, for all prices of a step alike.
 
+    values, play: from player_series(), or the first minutes of them
+    before: the same for the half before, since his last step there. It is one row in front of this half, like in
+            remembered(). Both halves are one series when it is asked how far he strays, and which minutes are wild
+    """
+    usual = [meters for phase in PHASES for meters in PLAYER_NOISE[phase]]
+    if before is None:
+        return misfits(*as_columns(own_distances(values / usual, play, PLAYER_TABLE), play))
+    earlier, played = before
+    own = own_distances(np.vstack([earlier, values]) / usual, np.vstack([played, play]), PLAYER_TABLE)
+    row, counts = remembered(own[:len(earlier)], played)
+    return misfits(*as_columns(np.vstack([row, own[len(earlier):]]), np.vstack([counts, play])))
+
+
+def steps_with_company(apart, in_front, price, offers):
+    """The steps of the place of a player. Minute 0, with something in front: he has made it right at half-time.
+
+    apart: from place_misfits(), in_front: 1 with the half before in front of this one, 0 without it
     offers: [(lower price, the minutes in which a step has company)]
 
     The company does not say when he moved, only the values do. So a lower price only counts in a minute in which he
     would make a step anyway if every minute was that cheap. No other step is pulled to it.
     """
-    usual = [meters for phase in PHASES for meters in PLAYER_NOISE[phase]]
-    own, prices = own_distances(values / usual, play, PLAYER_TABLE), np.full(len(values) + 1, float(price))
+    prices, first = np.full(len(apart), float(price)), in_front or SHORTEST
     for lower, company in offers:
-        for minute in find_steps(own, play, lower)["minute"] if company and lower < price else ():
-            if minute in company:
-                prices[minute] = min(prices[minute], lower)
-    return find_steps(own, play, prices)
+        for row in cheapest_line(apart, lower, first=first)[1:-1] if company and lower < price else ():
+            if row - in_front in company:
+                prices[row] = min(prices[row], lower)
+    steps = steps_in(apart, prices, first=first)
+    return steps.assign(**{when: steps[when] - 1 for when in ("minute", "earliest", "latest")}) if (
+        in_front and len(steps)) else steps
 
 
-def moves_in_half(series, events=(), price=PLAYER_PRICE, event=EVENT_PRICE, beside=TEAMMATE_PRICE):
-    """The steps of every player of a team who makes one in this half: {player: place_steps()}.
+def place_steps(values, play, price=PLAYER_PRICE, offers=(), before=None):
+    """steps_with_company() of one player alone. The arguments are those of place_misfits() and steps_with_company()."""
+    return steps_with_company(place_misfits(values, play, before), int(before is not None), price, offers)
+
+
+def moves_in_half(series, events=(), price=PLAYER_PRICE, event=EVENT_PRICE, beside=TEAMMATE_PRICE,
+                  half_time=HALF_TIME_PRICE, before=None, together=()):
+    """The steps of every player of a team who makes one in this half: {player: steps_with_company()}.
 
     series: from player_series(), or the first minutes of it; events: the minutes from match_context.chances()
-    price, event, beside: of a step that comes alone, in one of these minutes, and next to a teammate. With one price
-                          for all three it does not matter what else happens
+    price, event, beside, half_time: of a step that comes alone, in one of these minutes, next to a teammate, and right
+                                     at half-time. With one price for all of them it does not matter what else happens
+    before:   from since_last_step(): the half before. Who is not in there has not played in it
+    together: minutes in which it is known that the whole team goes elsewhere (half_time.new_places): company, too
     """
-    offers = [(event, events)]
-    alone = {player: place_steps(*one, price, offers) for player, one in series.items()}
-    moves = {}
-    for player, one in series.items():
-        with_him = {minute + near for mate, steps in alone.items() if mate != player
-                    for minute in steps["minute"] for near in range(-NEAR, NEAR + 1)}
-        steps = place_steps(*one, price, [*offers, (beside, with_him)]) if with_him else alone[player]
+    before = before or {}
+    apart = {player: (place_misfits(*one, before.get(player)), int(player in before)) for player, one in series.items()}
+    # Whoever makes no step when every minute is that cheap does not make a dearer one, either. So are nearly all.
+    lowest = min(price, event, beside, half_time)
+    apart = {player: one for player, one in apart.items()
+             if len(cheapest_line(one[0], lowest, first=one[1] or SHORTEST)) > 2}
+    offers = {player: [(event, events), (half_time, AT_HALF_TIME if in_front else ())]
+              for player, (_, in_front) in apart.items()}
+    alone = {player: steps_with_company(*one, price, offers[player]) for player, one in apart.items()}
+    clear, moves = {player: set(steps["minute"]) for player, steps in alone.items() if len(steps)}, {}
+    for player, one in apart.items():
+        others = set(together).union(*(minutes for mate, minutes in clear.items() if mate != player))
+        with_him = {minute + near for minute in others for near in range(-NEAR, NEAR + 1)}
+        steps = steps_with_company(*one, price, [*offers[player], (beside, with_him)]) if with_him else alone[player]
         if len(steps):
             moves[player] = steps
     return moves
 
 
-def before_and_after(steps, values, play):
-    """For every step the averages between the step before it and this one, and from there to the next one."""
-    borders = [0, *steps["minute"], len(values)]
-    levels = [average_of(values[a:b], play[a:b]) for a, b in zip(borders, borders[1:])]
-    return list(zip(levels, levels[1:]))
+def since_last_step(series, moves):
+    """What the next half remembers of every player: what he did in this one since his last step.
+
+    series: from player_series(), moves: from moves_in_half()
+    """
+    begin = {player: steps["minute"].iloc[-1] for player, steps in moves.items()}
+    return {player: tuple(part[begin.get(player, 0):] for part in one) for player, one in series.items()}
 
 
 def both_levels(values, play, begin, end):
@@ -281,14 +331,16 @@ def together(found):
     return changes
 
 
-def player_moves(seen, phases, context=None, **prices):
+def player_moves(seen, phases, context=None, new_places=(), **prices):
     """Every player who goes to another place in his team and stays there: one row for each, in time order.
 
     seen: the rows of looks(), {(team, phase): rows}; phases: from phase_tables(), for the length of each half
     context: from context_events(). Without it nobody knows what happens around the game; prices: of moves_in_half()
+    new_places: the teams that stand in another way since half-time (half_time.new_places)
 
       team, player_id   who it is
-      period, minute    the half, and how many minutes of it come before the move
+      period, minute    the half, and how many minutes of it come before the move. Minute 0 of the second half: he
+                        stands on another place since half-time
       earliest, latest  the first and the last minute at which it may have been
       strength          how clear it is: more than its price
       meters            how far it is from the old place to the new one
@@ -297,19 +349,26 @@ def player_moves(seen, phases, context=None, **prices):
     """
     rows = []
     for team, split in phases.items():
+        before = {}
         for period, clock in split["with"].groupby("period")["timestamp"]:
             series = player_series({phase: seen[team, phase] for phase in PHASES}, period,
                                    int(np.ceil(clock.max() / 60)))
-            for player, steps in moves_in_half(series, chances(context, team, period), **prices).items():
-                values, play = series[player]
-                borders = [0, *steps["minute"], len(values)]
-                for step, (was, now), a, c in zip(steps.itertuples(index=False), before_and_after(steps, values, play),
-                                                  borders, borders[2:]):
-                    seconds = min(play[a:step.minute, 2].sum(), play[step.minute:c, 2].sum()) * 60  # without the ball
-                    was, now = (place[2:] if seconds >= ENOUGH else place[:2] for place in (was, now))
+            moves = moves_in_half(series, chances(context, team, period), before=before,
+                                  together=[0] if before and team in new_places else (), **prices)
+            for player, steps in moves.items():
+                known = [before[player], series[player]] if player in before else [series[player]]
+                values, play = (np.vstack(parts) for parts in zip(*known))
+                half_time = len(values) - len(series[player][0])  # so many rows are from the half before
+                borders = [0, *(steps["minute"] + half_time), len(values)]
+                levels = [average_of(values[a:b], play[a:b]) for a, b in zip(borders, borders[1:])]
+                seconds = [play[a:b, 2].sum() * 60 for a, b in zip(borders, borders[1:])]  # without the ball
+                for number, step in enumerate(steps.itertuples(index=False)):
+                    here = slice(2, 4) if min(seconds[number:number + 2]) >= ENOUGH else slice(0, 2)
+                    was, now = levels[number][here], levels[number + 1][here]
                     rows.append({"team": team, "player_id": player, "period": period, **step._asdict(),
                                  "meters": np.hypot(*(now - was)), "was_ahead": was[0], "was_left": was[1],
                                  "now_ahead": now[0], "now_left": now[1]})
+            before = since_last_step(series, moves)
     return in_time_order(rows, {"team": object, "player_id": object, "period": int, "minute": int, "earliest": int,
                                 "latest": int, "strength": float, "meters": float, "was_ahead": float,
                                 "was_left": float, "now_ahead": float, "now_left": float})

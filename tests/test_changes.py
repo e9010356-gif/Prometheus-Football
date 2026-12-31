@@ -8,9 +8,10 @@ import pandas as pd
 import pytest
 
 from hand_made import NAMES, SPOTS, a_table, players, swapped
-from prometheus.changes import (ENOUGH, EVENT_PRICE, FAR, NEAR, PLAYER_NOISE, PLAYER_PRICE, PLAYER_TABLE, PRICE, TABLE,
-                                TEAMMATE_PRICE, both_levels, moves_in_half, own_distances, own_strays, per_minute,
-                                place_steps, player_moves, player_series, remembered, team_changes)
+from prometheus.changes import (ENOUGH, EVENT_PRICE, FAR, HALF_TIME_PRICE, NEAR, PLAYER_NOISE, PLAYER_PRICE,
+                                PLAYER_TABLE, PRICE, TABLE, TEAMMATE_PRICE, both_levels, moves_in_half,
+                                own_distances, own_strays, per_minute, place_steps, player_moves, player_series,
+                                remembered, team_changes)
 from prometheus.lasting import PHASES
 from prometheus.normal_profile import METRICS, MINUTE_NOISE, REMEMBERED
 from prometheus.steps import find_steps
@@ -257,15 +258,109 @@ def test_three_meters_ahead_are_more_than_three_to_the_left():
     assert moved([0, 3]).empty and moved([0, 3], price=93)["strength"].to_numpy() == pytest.approx(np.full(10, left))
 
 
-def test_a_new_place_after_half_time_is_no_move():
-    first = a_team([(30, SPOTS, NAMES), (10, SPOTS, swapped("h3", "h8"))])
-    second = a_team([(12, SPOTS, swapped("h1", "h9")), (28, SPOTS, swapped("h2", "h4"))])
-    seen = {key: pd.concat([first[0][key], second[0][key].assign(period=2)], ignore_index=True) for key in first[0]}
-    split = {phase: pd.concat([first[1]["home"][phase], second[1]["home"][phase].assign(period=2)], ignore_index=True)
-             for phase in PHASES}
-    found = player_moves(seen, {"home": split})
+def a_whole_match(first, second):
+    """(seen, phases) of a home team in both halves. first, second: the parts of a_team()"""
+    first, second = a_team(first), a_team(second)
+    seen = {key: pd.concat([rows, second[0][key].assign(period=2)], ignore_index=True)
+            for key, rows in first[0].items()}
+    later = {phase: table.assign(period=2) for phase, table in second[1]["home"].items()}
+    return seen, {"home": two_halves(first[1]["home"], later)}
+
+
+def test_a_new_place_since_half_time():
+    # h3 and h8 swap places after 30 minutes, and go back at half-time. Then it is h1 and h9 who swap, for 12 minutes,
+    # and after that h2 and h4 do.
+    match = a_whole_match([(30, SPOTS, NAMES), (10, SPOTS, swapped("h3", "h8"))],
+                          [(12, SPOTS, swapped("h1", "h9")), (28, SPOTS, swapped("h2", "h4"))])
+    found = player_moves(*match)
     assert found[["period", "minute", "player_id"]].to_numpy().tolist() == [
-        [1, 30, "h3"], [1, 30, "h8"], [2, 12, "h1"], [2, 12, "h2"], [2, 12, "h4"], [2, 12, "h9"]]
+        [1, 30, "h3"], [1, 30, "h8"], [2, 0, "h1"], [2, 0, "h3"], [2, 0, "h8"], [2, 0, "h9"],
+        [2, 12, "h1"], [2, 12, "h2"], [2, 12, "h4"], [2, 12, "h9"]]
+    # He is compared with the place on which he stood last, not with the average of the half.
+    three = found[(found["period"] == 2) & (found["player_id"] == "h3")].iloc[0]
+    assert three[["was_ahead", "was_left"]].tolist() == pytest.approx(list(SPOTS[7]))
+    assert three[["now_ahead", "now_left"]].tolist() == pytest.approx(list(SPOTS[2]))
+
+
+def test_only_his_last_place_is_remembered():
+    # h3 moves twice in the first half: to the place of h8, and from there to that of h9. After half-time he is still
+    # there, so that is no move, although he was somewhere else for most of the first half.
+    first = [(12, SPOTS, NAMES), (14, SPOTS, swapped("h3", "h8")), (14, SPOTS, swapped("h3", "h9"))]
+    found = player_moves(*a_whole_match(first, [(40, SPOTS, swapped("h3", "h9"))]))
+    assert found[["period", "minute", "player_id"]].to_numpy().tolist() == [
+        [1, 12, "h3"], [1, 12, "h8"], [1, 26, "h3"], [1, 26, "h8"], [1, 26, "h9"]]
+
+
+def test_the_half_before_counts_for_four_minutes_of_play():
+    # He goes d meters ahead at half-time. Before it there are 20 minutes of play in each phase, after it 5, 10 or 20.
+    def strength_of(meters, after, counts=4):
+        far = [meters / PLAYER_NOISE[phase][0] for phase in PHASES]      # one pair of 39 + 2 * after differs
+        return sum(size ** 2 * counts * after / (counts + after) * (39 + 2 * after + 8) / (size ** 2 / 4 + 8)
+                   for size in far)
+
+    def moved(meters, minutes, before=40):
+        spots = SPOTS.copy()
+        spots[2, 0] += meters
+        found = player_moves(*a_whole_match([(before, SPOTS, NAMES)], [(minutes, spots, NAMES)]), half_time=30)
+        return dict(zip(found["player_id"], found["strength"]))
+
+    assert REMEMBERED == 240
+    for minutes in (10, 20, 40):
+        assert moved(2.4, minutes) == {"h3": pytest.approx(strength_of(2.4, minutes / 2))}
+    assert moved(2.4, 20, before=4) == {}
+
+
+def test_the_first_minutes_after_half_time_do_not_stand_alone():
+    # h3 goes away after three minutes. In the second half alone that would be hard to see: nobody knows where he was.
+    second = [(3, SPOTS, NAMES), (12, SPOTS + np.where(np.arange(10) == 2, 4.0, 0)[:, None] * [1, 0], NAMES)]
+    seen, phases = a_whole_match([(40, SPOTS, NAMES)], second)
+    assert player_moves(seen, phases)[["player_id", "period", "minute"]].to_numpy().tolist() == [["h3", 2, 3]]
+    alone = {key: rows[rows["period"] == 2] for key, rows in seen.items()}
+    assert player_moves(alone, {"home": {phase: table[table["period"] == 2] for phase, table
+                                         in phases["home"].items()}}).empty
+
+
+def test_one_place_in_both_halves_is_no_move_at_half_time():
+    # h3 leaves his place for good after 12 minutes of the second half. Until then he is where he always was, although
+    # most of the second half is somewhere else.
+    first, second = [(40, SPOTS, NAMES)], [(12, SPOTS, NAMES), (28, SPOTS, swapped("h3", "h8"))]
+    found = player_moves(*a_whole_match(first, second))
+    assert found[["player_id", "period", "minute"]].to_numpy().tolist() == [["h3", 2, 12], ["h8", 2, 12]]
+
+
+def test_who_comes_on_after_half_time_has_no_place_before():
+    names = ["new" if name == "h8" else name for name in NAMES]
+    seen, phases = a_whole_match([(40, SPOTS, NAMES)], [(20, SPOTS, names), (20, SPOTS, [
+        {"h3": "new", "new": "h3"}.get(name, name) for name in names])])
+    assert player_moves(seen, phases)[["player_id", "period", "minute"]].to_numpy().tolist() == [
+        ["h3", 2, 20], ["new", 2, 20]]
+
+
+def h3_goes_ahead(meters, after=0):
+    """(seen, phases) of a match in which h3 stands so many meters farther ahead from this minute of the 2nd half on."""
+    spots = SPOTS + np.where(np.arange(10) == 2, meters, 0)[:, None] * [1, 0]
+    return a_whole_match([(40, SPOTS, NAMES)], [(after, SPOTS, NAMES), (40 - after, spots, NAMES)])
+
+
+def test_at_half_time_less_proof_is_enough():
+    found = player_moves(*h3_goes_ahead(2))
+    assert found[["player_id", "period", "minute"]].to_numpy().tolist() == [["h3", 2, 0]]
+    assert HALF_TIME_PRICE == 60 < found["strength"].iloc[0] < EVENT_PRICE
+    assert player_moves(*h3_goes_ahead(2), half_time=PLAYER_PRICE).empty
+    # A minute later it is still half-time, because nobody knows a moment better than that. Two minutes later it is not.
+    for minute in (1, 2, 3):
+        match = h3_goes_ahead(2, minute)
+        assert player_moves(*match, price=60, event=60)["minute"].tolist() == [minute]
+        assert len(player_moves(*match)) == (minute == 1)
+
+
+def test_when_the_whole_team_stands_in_another_way_a_player_needs_less_proof():
+    # h3 is not clear enough alone. But when it is known that the team stands in another way, he has company.
+    match = h3_goes_ahead(1.75)
+    assert player_moves(*match).empty and player_moves(*match, new_places={"away": 6}).empty
+    found = player_moves(*match, new_places={"home": 6})
+    assert found[["player_id", "period", "minute"]].to_numpy().tolist() == [["h3", 2, 0]]
+    assert TEAMMATE_PRICE < found["strength"].iloc[0] < HALF_TIME_PRICE
 
 
 def test_the_last_minute_counts_although_it_is_not_over():

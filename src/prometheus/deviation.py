@@ -50,28 +50,32 @@ HOW = {  # how a team plays there. When one team changes something here, the oth
 KINDS = {**WHERE, **HOW}
 
 
-def moments(table, rows, phase, minutes=MINUTES, every=EVERY, before=None):
+def moments(table, rows, phase, minutes=MINUTES, every=EVERY, before=None, new_places=None):
     """What a team does in the last `minutes`, and what is normal for it: (frame, period, minute, now, normal).
 
     table:  the metric table of one phase, for example phases["home"]["without"]
     rows:   the players in the same moments, from looks()
     phase:  "with" or "without"
     before: a Normal to begin with, for example of an earlier match (load_normals)
+    new_places: after so many minutes of the second half it is known that the team stands in another way
+            (half_time.new_places). From then on the half before does not tell any more where its places are
 
     now and normal are both a Normal, for compare(). normal is None in the first half until START minutes have
     taught it and are not judged themselves any more. It only looks back: a live match gives the same.
     """
     play = None
     for period, half in table.groupby("period"):
+        known = np.inf
         if play is not None:
             before = play.learn(known=before)  # the whole half before this one
+            known = np.inf if new_places is None else new_places
         play = Play(half, rows[rows["period"] == period])
         learned = normal = None
         at = np.arange(minutes, play.minutes + 1e-9, every)
         for minute, frame in zip(at, half.index[rows_until(milliseconds(half), at) - 1]):
-            until = min(minute - minutes, START)
-            if until != learned and (before is not None or until == START):
-                learned, normal = until, normal_of_half(play, before, phase, until)
+            until, changed = min(minute - minutes, START), ("places",) if minute >= known else ()
+            if (until, changed) != learned and (before is not None or until == START):
+                learned, normal = (until, changed), normal_of_half(play, before, phase, until, changed)
             now = play.learn(minute - minutes, minute, normal, places=normal is not None)
             yield frame, period, minute, now, normal
 
@@ -88,7 +92,7 @@ def farthest(distance):
     return far[most], distance.index[most]
 
 
-def deviation(table, rows, phase, minutes=MINUTES, every=EVERY, before=None):
+def deviation(table, rows, phase, minutes=MINUTES, every=EVERY, before=None, new_places=None):
     """How far a team is from its normal through the match: one row per moment, its index is the frame.
 
     The arguments are those of moments().
@@ -110,7 +114,7 @@ def deviation(table, rows, phase, minutes=MINUTES, every=EVERY, before=None):
     """
     needed, lines = max(PHASE_COVERAGE * minutes * 60, ENOUGH), {}
     newest = table["timestamp"].where(table["n_players"].notna()).groupby(table["period"]).ffill()
-    for frame, period, minute, now, normal in moments(table, rows, phase, minutes, every, before):
+    for frame, period, minute, now, normal in moments(table, rows, phase, minutes, every, before, new_places):
         line = lines[frame] = {"period": period, "timestamp": 60 * minute, "seconds": now.seconds, "seen": now.seen,
                                "age": 60 * minute - newest[frame]}
         if normal is not None:
