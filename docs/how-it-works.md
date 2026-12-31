@@ -12,7 +12,8 @@ From the positions of all players and the ball, 25 times per second, to numbers 
 - [One score: how far from normal](#one-score-how-far-from-normal)
 - [The score through the match](#the-score-through-the-match): has the game moved, or has the team changed?
 - [Does it last](#does-it-last)
-- [When did it change](#when-did-it-change), suddenly or little by little, who goes to another place then, and who goes with him
+- [When did it change](#when-did-it-change), suddenly or little by little, who goes to another place then, and who goes with him; and what changes [at half-time](#at-half-time)
+- [One list of all changes](#one-list-of-all-changes)
 - [From match to match](#from-match-to-match)
 - [How sure is it](#how-sure-is-it)
 
@@ -137,7 +138,7 @@ There is no Python loop over frames. All 145,006 frames of the sample match, bot
 To see that a team has changed, one has to know how it usually plays. So the system learns a *normal* for each team, with and without the ball: the average of every metric, and the ten places with whoever stands there. Three rules:
 
 - **Every half has its own normal, from its first 15 minutes.** With fewer minutes it is less certain, and more make it no better. After that it stays as it is: a normal that goes on learning would follow a slow change, and nobody would ever notice one.
-- **The second half remembers the first one.** The whole first half counts like 4 minutes of play with the ball, and 4 minutes without it. So the second half knows from its first minute what is normal, and its own play takes over little by little. After 5 minutes this normal is 0.5 away from the rest of the half, the first half alone 0.5, and those 5 minutes alone 0.9 (both sample matches; 1 = the usual distance of one minute of play, see below). Who stands on the places changes at once, because a new name is not a matter of luck. What the team has clearly changed at half-time is not remembered (see [below](#one-score-how-far-from-normal)).
+- **The second half remembers the first one.** The whole first half counts like 4 minutes of play with the ball, and 4 minutes without it. So the second half knows from its first minute what is normal, and its own play takes over little by little. After 5 minutes this normal is 0.5 away from the rest of the half, the first half alone 0.5, and those 5 minutes alone 0.9 (both sample matches; 1 = the usual distance of one minute of play, see below). Who stands on the places changes at once, because a new name is not a matter of luck. What the team has clearly changed at half-time is not remembered (see [One score](#one-score-how-far-from-normal) and [At half-time](#at-half-time)).
 - **The minutes that are judged are never a part of the normal.** For an average of the last 5 minutes it ends 5 minutes ago.
 
 **How far is far?** No two attacks are the same, so an average is never exactly normal. One spell with the ball says little about the next one, so it is like throwing a dice: the average of many throws is nearer to the truth than that of a few. Four times as much play behind the averages halves their distance from the normal. How large it is for one minute of play was measured in seven matches, the two sample matches and five of the Bundesliga: `MINUTE_NOISE`, one table for all teams. The Bundesliga teams stray more, above all in their area with the ball (1.6 times as far). But a table for each source of data, or one that also learns from the first minutes of the match, would know the rest of a half hardly better (tried with every match in turn: the numbers are 23% off with one table for all, 21% with the best of the others). The **normal range** is twice that distance. It is wide when little play is behind an average and becomes narrower with more of it.
@@ -162,7 +163,7 @@ What both halves have taught is saved in `profiles/` (the [format](code.md#the-c
 - **The ten places count once, too.** Each of them is compared with how far it usually strays. The back four stand more still than the others, and even after a whole half two maps of the same team are still about 1.5 m apart.
 - **When there is an answer.** In the first half from 20:00 on: it learns for 15 minutes, and the minutes that are judged must not be among them. In the second half from 5:00 on, because the first half is remembered. With less than 30 s of play in the last 5 minutes there is no answer, and also when too few players are in view or nothing new has been seen (see [below](#how-sure-is-it)). A live match gives the same scores.
 
-**After half-time** the whole second half is compared with the whole first one in the same way. It is done twice, the second time only with the minutes in which the team is ahead (or level, or behind, whatever both halves have most of), because a team that is ahead may play in another way. And when the second half has learned its own normal, after 15 minutes, it compares that with the first half: what is beyond the edge is no longer mixed. A normal halfway between the old and the new is one that the team never plays. In the two sample matches nothing is that far apart so early. Rostock is: its [new formation](findings.md#five-matches-of-one-bundesliga-club) is known after 15 minutes of the second half, with the ball and without it. By luck that hardly ever happens: in the shuffled matches both maps say so for 9 of 2,800 teams, and none of these comes as far as Rostock.
+**After half-time** the whole second half is compared with the whole first one in the same way. It is done twice, the second time only with the minutes in which the team is ahead (or level, or behind, whatever both halves have most of), because a team that is ahead may play in another way. And when the second half has learned its own normal, after 15 minutes, it compares that with the first half: what is beyond the edge is no longer mixed. A normal halfway between the old and the new is one that the team never plays. In the two sample matches nothing is that far apart so early. Rostock is, with its [new formation](findings.md#five-matches-of-one-bundesliga-club). But 15 minutes are a long time. So the ten places are asked [much sooner](#at-half-time).
 
 **A score above 1 is not yet a change.** It says that these minutes were not normal. That also happens when nothing has changed, and often for some minutes in a row, because the windows overlap. Whether it lasts is [another question](#does-it-last).
 
@@ -208,7 +209,7 @@ The two kinds of reasons (see [above](#the-score-through-the-match)) have a coun
 - *Lasting* means that it is no coincidence. It does not promise that it goes on. A team that drops by 5 m and comes back after only five minutes still gets its 9 points in 24% of the matches. Then a usual minute ends it, and the end is written down.
 - Small changes are often missed: 3 m deeper is found in 35% of the matches within 17 minutes. And one player alone is hardly ever enough: a forward who drops 12 m into midfield is found in 13%. The [search for the moment](#when-did-it-change) finds more of both.
 - It does not say when exactly the change began. The first point usually comes 3 to 5 minutes after a large change, and later after a small one. There is [another rule](#when-did-it-change) for the moment.
-- A change at half-time is not its business. The second half learns its own normal in 15 minutes, so the count can only see the first of them. The comparison [after half-time](#one-score-how-far-from-normal) is made for that.
+- A change at half-time is not its business. The second half learns its own normal in 15 minutes, so the count can only see the first of them. There are [other rules](#at-half-time) for that.
 
 ## When did it change
 
@@ -240,23 +241,36 @@ How good is that? In shuffled matches a team was made to change from a known min
 ![When players go to another place, and three times a teammate who moves with somebody else](images/day33_company.png)
 *Top left: all moves that are clear without any help, and how far each of them is from the nearest event. The other three: the teams after a move, without the ball; the arrow begins at the old place. Orange = found only because a teammate moves, too.*
 
-Players drift for some minutes, and then they come back. So a move has to be very clear before it is believed: with a strength of 97, where a change of a team needs 34. But two things make it much more likely that a move is real, and there less is enough:
+Players drift for some minutes, and then they come back. So a move has to be very clear before it is believed: with a strength of 97, where a change of a team needs 34. But three things make it much more likely that a move is real, and there less is enough:
 
-- **Something happens in the same minute** that gives the coach a reason or a chance: a goal, a substitution of this team, a red card, or the end of a long stoppage. Of the 23 moves that are clear without any help, 12 come in the very minute of such an event. Anywhere else in the same halves it would be 4. So there a strength of 80 is enough. (A substitution of the opponents does not count. Only 1 of the 23 comes with one, and by luck it would be as many.)
-- **A teammate goes to another place.** Who leaves his place makes room for somebody else. So when one move is clear, the teammates are asked again, and at most two minutes from his a strength of 50 is enough. That finds six more moves in the seven matches. By luck it would be 0.4.
+- **Something happens in the same minute** that gives the coach a reason or a chance: a goal, a substitution of this team, a red card, or the end of a long stoppage. In the seven matches 23 moves in the middle of a half are clear without any help. 10 of them come in the very minute of such an event. Anywhere else in the same halves it would be 4. So there a strength of 80 is enough. (A substitution of the opponents does not count. Only 1 of the 23 comes with one, and by luck it would be as many.)
+- **A teammate goes to another place.** Who leaves his place makes room for somebody else. So when one move is clear, the teammates are asked again, and at most two minutes from his a strength of 50 is enough. That finds six more moves in the seven matches. By luck it would be 0.3.
+- **It is half-time.** 11 more moves are clear without any help, all of them made in this one break. There a strength of 60 is enough (see [below](#at-half-time)).
 
 The event only says that a move is more likely. It does not say when it was: the cheaper price only counts for a player whose positions alone put his move into that minute.
 
 ![How soon a live match knows that one player has moved, and that two players have swapped their places](images/day33_sooner.png)
-*Shuffled matches in which somebody moves at a known moment, 280 for every line. Grey = without the two rules, blue = with them. When two players swap their places, both of them have to be known.*
+*Shuffled matches in which somebody moves at a known moment in the middle of a half, 280 for every line. Grey = without these rules, blue = with them. When two players swap their places, both of them have to be known.*
 
-**What does it bring?** Moves are known sooner, and more of them. When two players swap their places in the minute of an event, a live match knows both after ten minutes in 77% of the matches instead of 53%, and at any other time in 86% instead of 67%. One player who goes 12 m somewhere else in the minute of an event is known by then in 52% instead of 36%. In the seven real matches 15 of the 23 moves are known one to ten minutes sooner than before, and none of them later.
+**What does it bring?** Moves are known sooner, and more of them. When two players swap their places in the minute of an event, a live match knows both after ten minutes in 79% of the matches instead of 56%, and at any other time in 87% instead of 68%. One player who goes 12 m somewhere else in the minute of an event is known by then in 56% instead of 41%.
 
-**What does it cost?** More chances to be wrong. In 7,000 shuffled matches (counted with a faster copy of the rule) a live match, which asks after every minute, sees a false move in 1 of 29, and without the two rules in 1 of 41. When the match is over it is 1 of 115 instead of 1 of 175.
+**What does it cost?** More chances to be wrong. In 2,800 shuffled matches (counted with a faster copy of the rule) a live match, which asks after every minute, sees a false move in 1 of 43, and without the three rules in 1 of 67. When the match is over it is 1 of 215 instead of 1 of 311.
 
 **And the metrics of a team?** For the width and the others the same was tried, and it is not in the engine. When both ways are wrong equally often, a lower price at events and a higher one everywhere else only moves the finds from one place to the other: a team that drops by 3 m at an event is known after ten minutes in 30% of the matches instead of 25%, and at any other time in 27% instead of 29%.
 
-`main.py` prints the score at every change and, when its moment is known to within five minutes, what else happens then: a goal, a card, a substitution. That one thing comes with another is worth a look. It is no proof of a reason.
+### At half-time
+
+Half-time is the best chance of all. The coach has everybody around him for a quarter of an hour, and it is the only moment of a change that is known beforehand. So there are two more questions, and the first half answers them, because all of it is known:
+
+- **Does the team stand in another way?** From minute 5 to minute 15 of the second half this is asked again every minute: are the ten places of these minutes beyond the [edge](#one-score-how-far-from-normal), measured from those of the whole first half? The answer has to be yes twice, with the ball and without it. These are different minutes of play. One of the two is often beyond the edge by luck, but hardly ever both. From then on the first half does not tell any more where the places of this team normally are.
+- **Who stands somewhere else?** The second half of a player remembers where he stood in the first one since his last move, like the metrics of a team do: as one more row in front of the minutes, worth four minutes of play at most. A step right behind this row means that he stands somewhere else since half-time.
+
+![How soon a live match knows that something has changed at half-time](images/day34_half_time.png)
+*Shuffled matches in which something changes exactly at half-time, 280 for every line. Grey = when only the ten places are asked, and only once, after 15 minutes (so it was until Day 34 of this project). Blue = now.*
+
+**What does it bring?** Rostock's new formation is known after 6 minutes of the second half and not after 15, together with the two defenders who have moved most. In the test, two players who swap their places are both known after ten minutes in 95% of the matches, and one player who goes 12 m somewhere else in 81%. When one player goes 10 m and three teammates 5 m, the system knows by then in 67% that something has changed. But it hardly ever names all four of them, because 5 m are too few to be sure of one player. In five of the 14 teams of the seven matches somebody stands somewhere else after half-time, and that is known after 3 to 6 minutes.
+
+**What does it cost?** Hardly anything. In 2,800 shuffled matches a player seems to have moved at half-time in 12 while the match goes on, and in 1 when it is over. The team seems to stand in another way in 41. But 36 of these are made from the match of Rostock: its pack of cards holds both formations, and sometimes one half gets more of the new one. From the other six matches it is 5 of 2,400.
 
 ### How exact, how often wrong, how much found
 
@@ -281,7 +295,7 @@ The event only says that a move is more likely. It does not say when it was: the
 - *A wild minute is pulled in.* The ball flies over everybody, and for a minute nobody is near it. That is no change. So no minute counts for more than 3 usual distances from the middle one.
 - *The price is much higher.* Whoever looks at so many series finds a change in one of them by luck.
 
-**How often is it wrong?** The prices were chosen with [shuffled matches](#one-score-how-far-from-normal), in which nothing can have changed. In 2,100 of them, 300 of each of the seven, a team changes in 14 when the halves are over, and the game seems to move in 3. A player goes to another place in 1 of 115. Together that is 1 match of 60. A live match asks after every minute, so it has many more chances to be wrong. There it is a team in 1 match of 44, about as often as with [the count](#does-it-last), the game in 1 of 175 and a player in 1 of 29. In the stricter test, in which whole blocks of two minutes are shuffled for both teams together, a live match finds a change of a team in 1 match of 22. It finds more moves of the game (1 of 13) and of players (1 of 6), but many of these are real: in such a pack, a player who went to another place during the match stands on both places by turns.
+**How often is it wrong?** The prices were chosen with [shuffled matches](#one-score-how-far-from-normal), in which nothing can have changed. In 2,800 of them, 400 of each of the seven, a team changes in 1 of 147 when the halves are over, the game seems to move in 1 of 700, and a player goes to another place in 1 of 215. A live match asks after every minute, so it has many more chances to be wrong. There it is a team in 1 match of 43, about as often as with [the count](#does-it-last), the game in 1 of 233 and a player in 1 of 43. In the stricter test, in which whole blocks of two minutes are shuffled for both teams together, a live match finds a change of a team in 1 match of 19. It finds more moves of the game (1 of 13) and of players (1 of 8), but many of these are real: in such a pack, a player who went to another place during the match stands on both places by turns.
 
 ![How often a known change is found, by the count and by the line, and how far a player has to go](images/day30_known_changes.png)
 *Shuffled matches in which something changes at once at a known minute, 280 for every bar and every dot. Left: a change of a team. Grey = it is called [lasting](#does-it-last), blue = the line finds it, at most 5 minutes from the true moment. Right: a player who stands so many meters somewhere else from this minute on, [alone](#a-player-seldom-moves-alone).*
@@ -292,8 +306,30 @@ The event only says that a move is more likely. It does not say when it was: the
 
 - *Many changes have no moment.* "Suddenly or little by little", somewhere in ten or twenty minutes: more is often not to be had from one half.
 - *A change needs some minutes after it.* Five minutes after the whole team has dropped by 5 m it is found in 72% of the matches, but with 3 m in 8%. The same is true for a change in the last minutes of a half.
-- *Only the metrics of a team remember the first half.* The place of a player begins anew after half-time. Who stands somewhere else then is found by the [comparison after it](#one-score-how-far-from-normal).
 - *When is not why.* What happens in the same minute need not be the reason.
+
+## One list of all changes
+
+![Every change of the match Düsseldorf - Nürnberg in one list, next to the clock of the match](images/day34_list_J03WPY.png)
+*Düsseldorf – Nürnberg 0–1. One line for every change, next to the clock of the match. Dot = when it was, pale bar = when it may also have been, black mark = when a live match knows it.*
+
+By now three rules look for changes, and each of them sees another side. [The count](#does-it-last) says that a team is not as usual, and that this lasts. [The line](#when-did-it-change) says when a metric leaves its level, and which player goes to another place. And [at half-time](#at-half-time) the whole first half is there to compare with. They often see the same thing. A centre-back goes up into midfield, two teammates close the gap, the team becomes narrower, and from then on it is not as usual: for a coach that is one change, not four. So what may belong together becomes one entry of one list:
+
+- **Teammates who go to another place**, with at most two minutes from one to the next.
+- **A metric of the team**, when it may have changed at the same time, and its best moment is at most five minutes away from theirs. Anything farther away is told on its own, because nobody knows whether it belongs to them.
+- **What the count calls lasting** goes with the last change before it that can be the reason. When the metrics are not as usual, that is a change of the metrics, and when the ten places are not, it is the players. Without any such change it is an entry of its own.
+- **Where the game is played** is another matter than how a team plays. These two are never mixed.
+
+Every entry says when it was and when it may also have been, the score, who does what and from where to where, what else happens at that time (a goal, a card, a substitution), and whether it lasts. That one thing comes with another is worth a look. It is no proof of a reason. Two more things are new:
+
+- **How sure is it?** *High* confidence when two proofs agree: a metric and the count, a teammate beside a player whose own move is clear without any help, the ten places and one of the players. Or when one proof alone is half again as clear as it has to be. Everything else is *medium*.
+- **Since when is it known?** The match is played again, and the same rules are asked after every minute, until they find this change for the first time. So the list of a finished match also says what a coach would have known at which minute.
+
+**What is in it?** 28 changes in the seven matches, 20 of them with high confidence. 22 times somebody goes to another place and nothing else changes, five times the team plays in another way, and once the game is played in another place. Half of them are known at most 8 minutes after they happen, and the five at half-time after 3 to 6 minutes. The 4–0 against Regensburg is the only match without any.
+
+**How often is it wrong?** Every rule may be wrong, so all of them together are wrong more often than each of them. In 2,800 shuffled matches, in which nothing can have changed, the list says something anyway in 1 of 22 when the match is over. Half of these come from the match of Rostock again. From the other six it is 1 of 39. With high confidence it is 1 of about 250. While a match goes on, one of the rules says something wrong at some minute in 1 of 13, as often as before Day 34. Some of that is taken back when more has been played. In the stricter test with whole blocks of two minutes it is 1 of 7 and 1 of 3, but these packs hold real changes, too.
+
+`main.py` prints the list, and `python checks/plot_list.py J03WPY` draws it.
 
 ## From match to match
 

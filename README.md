@@ -15,7 +15,7 @@ All from open data: two sample matches of Metrica Sports and five home matches o
 
 ### A coach changes his formation at half-time
 
-That is the picture above. Rostock's ten places move by 4.8 m without the ball and by 8.5 m with it. No other of the ten teams in these five matches changes that much in both. The system knows it after 15 minutes of the second half. Seconds later the player who has moved up, number 34, scores.
+That is the picture above. Rostock's ten places move by 4.8 m without the ball and by 8.5 m with it. No other of the ten teams in these five matches changes that much in both. In a live match the system knows it after 6 minutes of the second half, and it names the player who has moved up: number 34. Nine minutes later he scores.
 
 ### A team that leads 1–0 closes up at the end
 
@@ -33,10 +33,10 @@ Düsseldorf is 0–1 down against Nürnberg. At 17:00 of the second half number 
 
 ### A player seldom moves alone
 
-In the seven matches 23 moves of players are clear without any help. 12 of them come in the very minute of a goal, a substitution of the same team, a red card or the end of a long stoppage; by luck it would be 4. And somebody has to take the place that a player leaves: six teammates go to another place at the same time, and by luck it would be less than one. The system uses both. With such company a move needs less proof, and a live match knows it sooner: when two players swap their places in the minute of a goal or a substitution, both are known after ten minutes in 77% of the tests instead of 53%.
+In the seven matches 34 moves of players are clear without any help. 11 of them were made at half-time. 10 of the other 23 come in the very minute of a goal, a substitution of the same team, a red card or the end of a long stoppage; by luck it would be 4. And somebody has to take the place that a player leaves: six teammates go to another place at the same time, and by luck it would be less than one. The system uses all of this. With such company a move needs less proof, and a live match knows it sooner: when two players swap their places in the minute of a goal or a substitution, both are known after ten minutes in 79% of the tests instead of 56%.
 
 ![When players go to another place, and three times a teammate who moves with somebody else](docs/images/day33_company.png)
-*Top left: these moves, and how far each of them is from the nearest event. The other three: players who move together. Yellow = clear without any help, orange = found because a teammate moves, too.*
+*Top left: the moves in the middle of a half, and how far each of them is from the nearest event. The other three: players who move together. Yellow = clear without any help, orange = found because a teammate moves, too.*
 
 ### One club, two formations
 
@@ -122,7 +122,7 @@ The match was played again, seen by cameras that follow the ball and show only a
    ![How many known changes are called lasting within so many minutes](docs/images/day26_known_changes.png)
    *How much does it find? One team was made to play in another way from a known minute on: how often, and how soon, does the system say that it lasts?*
 
-7. **Find the moment.** Through the averages of every minute goes a line that leaves its level as seldom as possible, in a step or on a slope. Every time it does is a change, of a team or of the place of one player. The system also says from when to when it may have been, and whether it came suddenly or little by little, if that can be told. A change has to be so clear that luck hardly ever makes one: in shuffled matches there is one in 1 of 60. Next to it stand the score and, when the moment is clear, what else happens then.
+7. **Find the moment.** Through the averages of every minute goes a line that leaves its level as seldom as possible, in a step or on a slope. Every time it does is a change, of a team or of the place of one player. The system also says from when to when it may have been, and whether it came suddenly or little by little, if that can be told. A change has to be so clear that luck hardly ever makes one: in shuffled matches a team changes in 1 of 147, and a player goes to another place in 1 of 215.
 
    ![The four changes of a team in seven matches, minute by minute](docs/images/day31_slow.png)
    *Every change of a team in the seven matches. One dot per minute, the larger, the more play; pale = where the middle of the change may be. Triangle = substitution of this team, square = red card, circle = goal.*
@@ -130,9 +130,14 @@ The match was played again, seen by cameras that follow the ball and show only a
    ![How often a known change is found, by the count and by the line, and how far a player has to go](docs/images/day30_known_changes.png)
    *How much does it find? Left: one team was made to play in another way from a known minute on. Grey = the count of step 6 calls it lasting, blue = the search for the moment finds it. Right: one player was put somewhere else.*
 
-8. *Next:* put everything into **one list** of changes, next to the goals, substitutions and cards, and write a **report** with the evidence.
+8. **Put everything into one list.** What belongs together becomes one entry: a formation and the players who have moved for it, a narrower team and the count that says it lasts. Every entry says when, who, from what to what, the score, what else happened then, how sure that is, and since when a live match has known it. At half-time the system does not wait: it compares the new half with the whole first one from the first minutes on.
 
-It is made to run during a match: played as if it were live, a recording gives the same numbers, at most 8 s later. Every rule in detail: **[docs/how-it-works.md](docs/how-it-works.md)**
+   ![Every change of the match Düsseldorf - Rostock in one list, next to the clock of the match](docs/images/day34_list_J03WOY.png)
+   *Düsseldorf – Rostock 3–1. Dot = when it was, black mark = when a live match knows it. The 2–1 is the goal of number 34.*
+
+9. *Next:* write a **report** with the evidence.
+
+It is made to run during a match: played as if it were live, a recording gives the same numbers, and every number is there at most 8 s later. (A change takes some minutes: before that it could be luck.) Every rule in detail: **[docs/how-it-works.md](docs/how-it-works.md)**
 
 ## Design rules
 
@@ -150,7 +155,7 @@ It is made to run during a match: played as if it were live, a recording gives t
 | V2 | phone camera, for lower leagues and academies | planned |
 | V3 | TV broadcast, wide shots only | planned |
 
-Done in V0: reading, sorting, measuring, comparing, the normal profile of each half with and without the ball, the deviation score through the match, what is behind it, how sure it is, whether it lasts, when it changes, suddenly or little by little, who goes to another place then and who goes with him, what else happens in that minute, and how a team stands in its earlier matches. All limits are set with seven matches; two more Bundesliga matches stay closed until the last test before the release. Next: one list of all changes → evidence report.
+Done in V0: reading, sorting, measuring, comparing, the normal profile of each half with and without the ball, the deviation score through the match, what is behind it, how sure it is, whether it lasts, when it changes, suddenly or little by little, who goes to another place then and who goes with him, what changes at half-time, how a team stands in its earlier matches, and one list of all changes. All limits are set with seven matches; two more Bundesliga matches stay closed until the last test before the release. Next: evidence report.
 
 ## Quick start
 
@@ -167,7 +172,7 @@ python get_data.py              # two open matches of Metrica Sports, 130 MB
 python main.py                  # the whole pipeline: load, check, measure, compare, learn, score, decide
 python main.py 2                # the same for the second match
 python -m pytest                # automatic tests
-python checks/plot_places.py    # figures, for example the first one above
+python checks/plot_list.py      # figures, for example the list of all changes
 ```
 
 There are also five open matches of Fortuna Düsseldorf in the second Bundesliga. The files are large, but each match is packed into one of about 3 MB, and only that one is needed afterwards:

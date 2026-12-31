@@ -5,7 +5,8 @@
 
 Printed: how many of the moves that are clear without any help come in the minute of a goal, a substitution of the same
 team, a red card or the end of a long stoppage (match_context.chances), and how many it would be if they were anywhere
-else in the same halves. Then the moves that are only found because of their company.
+else in the same halves. Then the moves that are only found because of their company. What changes at half-time is left
+out here: that is a chance of its own (plot_list.py).
 
 Figure 1 (day33_company.png): when players go to another place. And three times a teammate who moves with somebody else.
 
@@ -28,8 +29,8 @@ import pandas as pd
 from plot_changes import CENTRE, stands_then, tables
 from plot_lasting import measure, what_to_do
 
-from prometheus.changes import (ENOUGH, NEAR, PLAYER_PRICE, TEAMMATE_PRICE, average_of, moves_in_half, place_steps,
-                                player_moves, player_series)
+from prometheus.changes import (NEAR, PLAYER_PRICE, TEAMMATE_PRICE, average_of, moves_in_half, place_steps,
+                                player_moves, player_series, since_last_step)
 from prometheus.display import called, move_in_words
 from prometheus.drawing import draw_places, save, show
 from prometheus.lasting import PHASES
@@ -42,7 +43,7 @@ from prometheus.shuffle import shuffled, shuffled_minutes
 from prometheus.steps import SHORTEST
 
 SEED = 33
-ALONE = {"event": PLAYER_PRICE, "beside": PLAYER_PRICE}  # moves_in_half() as if nothing else mattered
+ALONE = {what: PLAYER_PRICE for what in ("event", "beside", "half_time")}  # moves_in_half() as if nothing else mattered
 FAR = 12                # meters: so far one player goes in the test
 SWAP = (8, 25)          # meters between two players who swap their places
 EARLY, LATE = 8, 12     # a known move has so many minutes before it, and so many after it
@@ -56,12 +57,14 @@ OLD, LIGHT, DARK, BESIDE = "#a0a0a0", "#3f9bbf", "#08306b", "#ff9d2e"
 
 
 def halves_of(series):
-    """Every half of both teams: (team, period, how many minutes it has, player_series())."""
+    """Every half of both teams: (team, period, how many minutes it has, player_series(), what it remembers)."""
     for team in TEAMS:
-        rows = {phase: series[team, phase][1] for phase in PHASES}
+        rows, before = {phase: series[team, phase][1] for phase in PHASES}, {}
         for period, clock in series[team, "with"][0].groupby("period")["timestamp"]:
             minutes = int(np.ceil(clock.max() / 60))
-            yield team, period, minutes, player_series(rows, period, minutes)
+            players = player_series(rows, period, minutes)
+            yield team, period, minutes, players, before
+            before = since_last_step(players, moves_in_half(players, before=before, **ALONE))
 
 
 def until(players, minute):
@@ -119,14 +122,14 @@ def false_moves(series, context, times, rng):
         seen[how] = []
         for _ in range(times):
             row = np.zeros((2, 2), dtype=bool)  # alone or with the rule, at any time or at the end
-            for team, period, minutes, players in halves_of(shuffle()):
+            for team, period, minutes, players, before in halves_of(shuffle()):
                 events = chances(context, team, period)
-                for minute in range(2 * SHORTEST, minutes + 1):
+                for minute in range(SHORTEST, minutes + 1):
                     at_the_end, now = int(minute == minutes), until(players, minute)
                     # Company never makes a step dearer. So when nobody moves with the rule, nobody does alone.
-                    if (not row[:, 0].all() or at_the_end) and moves_in_half(now, events):
+                    if (not row[:, 0].all() or at_the_end) and moves_in_half(now, events, before=before):
                         row[1, [0, at_the_end]] = True
-                        if moves_in_half(now, **ALONE):
+                        if moves_in_half(now, before=before, **ALONE):
                             row[0, [0, at_the_end]] = True
             seen[how].append(row.ravel())
     return seen
@@ -136,20 +139,20 @@ def beside_by_luck(series, moves, times, rng):
     """How many teammates seem to move with the ones who really do, when the match of the teammates is shuffled?"""
     count = 0
     for _ in range(times):
-        for team, period, _, players in halves_of({key: shuffled(*one, rng) for key, one in series.items()}):
+        for team, period, _, players, before in halves_of({key: shuffled(*one, rng) for key, one in series.items()}):
             clear = moves[(moves["team"] == team) & (moves["period"] == period)]
             company = {minute + near for minute in clear["minute"] for near in range(-NEAR, NEAR + 1)}
             for player, one in players.items():
                 if company and player not in set(clear["player_id"]):
-                    steps = place_steps(*one, offers=[(TEAMMATE_PRICE, company)])["minute"]
+                    steps = place_steps(*one, offers=[(TEAMMATE_PRICE, company)], before=before.get(player))["minute"]
                     count += bool(company & set(steps))
     return count / times
 
 
-def soon(players, who, begin, events, rule):
+def soon(players, who, begin, events, before, rule):
     """After how many minutes are all of these players known to have moved? NaN: not within AFTER."""
     for minute in range(int(np.ceil(begin)) + 1, int(begin + AFTER) + 1):
-        moves = moves_in_half(until(players, minute), events, **rule)
+        moves = moves_in_half(until(players, minute), events, before=before, **rule)
         if all(player in moves and (abs(moves[player]["minute"] - begin) <= CLOSE).any() for player in who):
             return minute - begin
     return np.nan
@@ -172,6 +175,7 @@ def known_moves(series, context, lengths, times, rng):
                 continue
             rows = {phase: dealt[team, phase][1] for phase in PHASES}
             players = player_series(rows, period, lengths[period])
+            before = player_series(rows, 1, lengths[1]) if period == 2 else {}
             minutes = {player: (play > 0).any(axis=1).sum() for player, (_, play) in players.items()}
             there = [player for player in players if minutes[player] >= max(minutes.values()) - 3]  # all the time
             place = {player: average_of(np.nan_to_num(values), play) for player, (values, play) in players.items()}
@@ -190,7 +194,7 @@ def known_moves(series, context, lengths, times, rng):
             for what, ways in tests.items():
                 now, events = moved(ways), chances(context, team, period)
                 found.setdefault((what, when), []).append(
-                    [soon(now, ways, begin, events, rule) for rule in (ALONE, {})])
+                    [soon(now, ways, begin, events, before, rule) for rule in (ALONE, {})])
     return found
 
 
@@ -307,7 +311,8 @@ if __name__ == "__main__":
         phases, seen = tables(series)
         lengths = {period: int(np.ceil(clock.max() / 60)) for period, clock in
                    phases["home"]["with"].groupby("period")["timestamp"]}
-        alone, moves = player_moves(seen, phases, **ALONE), player_moves(seen, phases, context)
+        alone, moves = (found[found["minute"] > 0].reset_index(drop=True) for found in
+                        (player_moves(seen, phases, **ALONE), player_moves(seen, phases, context)))
         for all_matches, one in zip((there, anywhere), around_events(
                 alone, lengths, lambda team, period: chances(context, team, period))):
             all_matches += one

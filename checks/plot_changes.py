@@ -30,8 +30,8 @@ import numpy as np
 import pandas as pd
 from plot_lasting import CHANGES, FROM, from_then_on, in_another_way, measure, what_to_do
 
-from prometheus.changes import (KINDS, metric_changes, metric_series, place_steps, player_moves, player_series,
-                                remembered, team_changes)
+from prometheus.changes import (KINDS, PLAYER_PRICE, metric_changes, metric_series, moves_in_half, place_steps,
+                                player_moves, player_series, remembered, since_last_step, team_changes)
 from prometheus.display import called, move_in_words
 from prometheus.drawing import draw_places, save, show
 from prometheus.lasting import PHASES
@@ -44,6 +44,7 @@ from prometheus.shuffle import shuffled, shuffled_minutes
 from prometheus.steps import SHORTEST
 
 SEED = 30
+ALONE = {what: PLAYER_PRICE for what in ("event", "beside", "half_time")}  # moves_in_half() as if nothing else mattered
 MOST = 4                     # moves in figure 1: the clearest ones
 TOGETHER = 3                 # minutes: moves of teammates that are nearer than this are in one picture
 CENTRE = -8                  # where on the pitch the centre of the team is drawn, in meters
@@ -73,7 +74,7 @@ def changes_in(series):
     at_the_end, live = set(), set()
     for team in TEAMS:
         split, rows = ({phase: series[team, phase][part] for phase in PHASES} for part in (0, 1))
-        before = {}
+        before, places_before = {}, {}
         for period, clock in split["with"].groupby("period")["timestamp"]:
             minutes = int(np.ceil(clock.max() / 60))
             metrics, players = metric_series(split, period), player_series(rows, period, minutes)
@@ -82,11 +83,13 @@ def changes_in(series):
                        and any(metric_changes(metric, *(part[:end] for part in metrics[metric]), before.get(metric))
                                for metric in KINDS[kind])}
                 if "player" not in live or end == minutes:
-                    if any(len(place_steps(values[:end], play[:end])) for values, play in players.values()):
+                    if any(len(place_steps(values[:end], play[:end], before=places_before.get(player)))
+                           for player, (values, play) in players.items()):
                         now.add("player")
                 live |= now
             at_the_end |= now
             before = {metric: remembered(*one) for metric, one in metrics.items()}
+            places_before = since_last_step(players, moves_in_half(players, **ALONE))
     return at_the_end, live
 
 
@@ -289,7 +292,8 @@ if __name__ == "__main__":
         owner, state = team_in_possession(match), play_state(match)
         series = measure(match, owner, state)
         phases, seen = tables(series)
-        moves, changes = player_moves(seen, phases), team_changes(phases)
+        moves, changes = player_moves(seen, phases, half_time=PLAYER_PRICE), team_changes(phases)
+        moves = moves[moves["minute"] > 0].reset_index(drop=True)    # what changes at half-time is in plot_list.py
         lengths = {period: int(np.ceil(clock.max() / 60)) for period, clock in
                    phases["home"]["with"].groupby("period")["timestamp"]}
         print(f"  {len(moves)} times a player goes to another place, {len(changes)} times a team changes in a metric")
