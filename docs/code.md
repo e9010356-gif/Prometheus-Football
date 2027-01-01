@@ -1,6 +1,7 @@
 # The code
 
 - [The common data format](#the-common-data-format): what a new data source has to deliver
+- [The record of a match](#the-record-of-a-match): what the system hands over, to whoever tells it or shows it
 - [The files](#the-files): what is where
 - [Checking](#checking): how the numbers are tested
 
@@ -71,13 +72,53 @@ In the sample match all 1,664 events with a position start exactly where the tra
 
 `null` = no answer. The file also has the names of both `clubs`, when they are known: that is how `earlier.py` finds the other matches of a club. `version` gets a new number when a metric changes its meaning or something is added, and a file of another version is refused.
 
+## The record of a match
+
+`main.py` writes one JSON file for every match, `reports/<match>.json`, about 40 kB. It is for whoever tells the changes or shows them ([why](how-it-works.md#one-record-for-the-report)), and nothing else is needed for that, neither the positions nor the engine. All minutes count from the beginning of the half, all distances are in meters, `null` = no answer, and every number is as exact as it is said.
+
+| field | meaning |
+|---|---|
+| `match`, `title`, `source` | its name; the clubs and the date; who has published the data. Whoever shows a part of it has to name them |
+| `clubs`, `score` | the names of `home` and `away`, when they are known; the score at the end |
+| `halves` | for each one how long it is (`minutes`), how many minutes of open play there are (`play`), and in how many of them everybody is `in_view`. `would_see`: from when to when a large change of a team (`team`), or of a player of one of them, would be in the list. At all other times there is no decision |
+| `large_change` | how large that is: a team that drops back by so many meters, a player who goes so far |
+| `false_alarms` | in 1 of so many matches in which nothing changes there is something in the list anyway (`any`), or something with `high` confidence |
+| `events` | goals, cards, substitutions, long stoppages and half-time, with the score after them |
+| `changes` | the list (next table) |
+| `as_usual` | for each team and phase one answer per minute: the `score` (1 = the edge), `what` is farthest from its normal, its value `now` and the `normal` one, how sure that is, or why there is no decision. This is the chart `score` |
+
+**A change** has:
+
+| field | meaning |
+|---|---|
+| `kind`, `team` | `players`: somebody goes to another place. `team`: a team plays in another way. `game`: the game is played in another place. `both`: the teams play farther apart (`farther`), or closer together |
+| `period`, `minute`, `earliest`, `latest` | when it was, and when it may also have been. Minute 0 of the second half: at half-time |
+| `known` | the minute in which a live match has known it |
+| `unseen_since` | only at half-time: it may also have been earlier, because from this minute of the first half on nobody could have seen it |
+| `score`, `same_time` | the score then, and what else happens at that time. Not a reason, only at the same time |
+| `confidence`, `proofs`, `clear` | `high` or `medium`; what speaks for it, each on its own; how clear the clearest of its metrics or players is (1 = just enough alone) |
+| `in_view` | in which share of the play of this half everybody is in view whom this change needs |
+| `facts` | what has changed (next table). The first one is the headline |
+| `before`, `after` | what happens in this half before it and after it (at half-time: in the half before, and in this one): minutes of open `play`, and the `shots` and `balls_won` of both teams |
+
+**A fact** says what it is `about`, and has one `chart`. `with` and `without` stand for with the ball and without it.
+
+| `about` | what it says | `chart` |
+|---|---|---|
+| `metric` | `metric`, its `name` and `unit`. It leaves its level at minute `begin` and is at the new one at `end`, `suddenly` or `little by little` (`pace`; empty = nobody can tell), and stays there `until` another change, or until the end. In each phase: what it `was`, what it is `now`, how far these two may be apart when nothing changes (`usual`), what it would be if only the ball had gone somewhere else (`expected`), and how far the `ball` is from the own goal line before and after. `also`: metrics that change at the same time | `over_time`: for every minute of the half the average (`values`) and the seconds of `play` behind it, the average of the half `before` and for how much play it counts, and what is `normal`: the level, and how far an average of five minutes may be from it. `behind`: the minutes that count for this fact |
+| `players` | `moves`, one for each player: when, and `until` when; where he `was` and is `now`, as meters ahead of the centre of the team and to the left of it, and in words (`from`, `to`, `words`); how far that is (`meters`), and how far it may be when he has not moved (`usual`) | `on_the_pitch`: the same for the ten `players` who are there before it and after it. Those who go somewhere else are marked (`goes`) |
+| `places` | how far the ten places have `moved` on average since half-time, and how far they may (`usual`) | `ten_places`: where they were and are, and who stands there most |
+| `count` | from its first answer "not as usual" (`begin`) to its last one (`end`), how many there are (`points`), and how many are `needed` to say that it `lasts`. In each phase the answer that describes them best | `score`: the answers of this team in `as_usual` |
+
+`record.py` knows this form and checks it, whenever a record is written or read: everything is there, every word is one of these words, and every chart proves its fact. So a program that only shows a record needs this one file of the engine. `version` gets a new number when something is added or changes its meaning.
+
 ## The files
 
 `main.py` runs the whole pipeline for one match, and `get_data.py` downloads the open matches. Everything they use is in the engine:
 
 | `src/prometheus/` | what it does |
 |---|---|
-| `matches.py` | The open matches by name: which files they have, and who reads them |
+| `matches.py` | The open matches by name: which files they have, who reads them, and who has published them |
 | `metrica_adapter.py` | Metrica tracking CSV → meters, per-period clock, common data format |
 | `metrica_events.py` | Metrica event CSV → common event format; decides what counts as a pass |
 | `dfl_adapter.py` | DFL (Bundesliga) files → one small file per match → meters, per-period clock, common data format |
@@ -104,6 +145,8 @@ In the sample match all 1,664 events with a position start exactly where the tra
 | `half_time.py` | Does a team stand in another way since half-time? Compares its ten places with those of the first half (since its last change in it), minute by minute, until that is known |
 | `change_list.py` | Everything that changes in a match in one list, and every change once: puts together what the count, the search for the moment and the comparison at half-time have found, and what both teams see of the same change, and says how sure that is and when a live match has known it |
 | `sight.py` | What could the list not see? From when to when it would have a large change of a team or of a player in it, in every half; at all other times there is no decision |
+| `record.py` | One record of everything that is said about a match, and next to it what proves it: its form, the check whether every chart shows what its fact says, and the file |
+| `evidence.py` | Makes this record from the tables of the engine: every change as facts, every fact with its chart, what is usual, what the metric would be if only the ball had gone somewhere else, and what happens before and after |
 | `shuffle.py` | Matches in which nothing changes, to count false alarms: the same spells with the ball in another order, or whole blocks of minutes of both teams |
 | `camera.py` | A match as a camera would see it that shows only a part of the pitch, or that loses somebody, to find out how much the system has to see |
 | `pitch.py`, `display.py` | The size of the pitch and its markings; a time, a shirt number, a place, a metric and the reason for a score as text |
@@ -134,6 +177,7 @@ In the sample match all 1,664 events with a position start exactly where the tra
 | `plot_steps.py` | The steps in made-up halves, in which the true moment is known: how often one is found, how far off it is, how often there is one although nothing changes, and whether the library `ruptures` finds the same. It needs no match |
 | `plot_changes.py` | The players who go to another place, on the pitch and minute by minute; with the name of a match for that one. With a number, for example `40`, it also counts how often there is a change in shuffled matches, and which known changes of a team or of a player are found, and how soon |
 | `plot_slow.py` | Every change of a team minute by minute: did it come suddenly or little by little? With a number, for example `40`, it also tests that with known changes in shuffled matches, and compares the engine with the two classic rules for slow changes, CUSUM and EWMA, which are written down here |
+| `plot_ball.py` | Does a team close up only because the game is played nearer to its goal? Every change of a metric, and what it would be if only the ball had gone somewhere else, asked in two ways; with the name of a match for that one |
 | `plot_company.py` | Players who go to another place in the minute of an event or beside a teammate: how many of them, on the pitch, and by luck. With a number, for example `40`, it also tests that rule in shuffled matches: how often is it wrong, and how much sooner is a move known |
 | `plot_list.py` | Every change of a match in one list, next to the clock of the match; with the name of a match, for example `J03WPY`, for that one. With a number, for example `40`, it also asks how often the list says something about shuffled matches, and how soon a change at half-time is known |
 | `plot_how_small.py` | What if a back line had crept back by 30 cm per minute? A change that was never there is put into a real match, and the list is asked; with the name of a match for that one. With a number, for example `8`, changes of every size are put into every match, as it is and shuffled: how small may a change be, how soon is it known, and is it told only once |
@@ -157,6 +201,6 @@ A faster way has to give the same answers. When the engine was rewritten for thi
 
 `tests/` holds the automatic tests: small hand-made examples whose answers can be worked out on paper, a whole match that is made up, in which `main.py` has to find three changes that everybody knows (`small_match.py`), one match of Metrica and two of the Bundesliga (skipped when the data is not downloaded). `python -m pytest -n 4 --dist loadfile` runs them side by side, in about half the time. Every script in `checks/` draws or prints a comparison with something that does not know about the rule it checks: the event data, or a second calculation.
 
-`plot_goalkeeper.py`, `plot_possession.py`, `plot_phases.py`, `plot_turnovers.py`, `plot_context.py`, `plot_places.py`, `plot_normal.py`, `plot_deviation.py`, `plot_confidence.py`, `plot_score.py` and `plot_lasting.py` also test the second match when it is in `data/raw/`. `plot_changes.py`, `plot_slow.py`, `plot_company.py`, `plot_list.py`, `plot_how_small.py` and `plot_blind.py` take any of the open matches.
+`plot_goalkeeper.py`, `plot_possession.py`, `plot_phases.py`, `plot_turnovers.py`, `plot_context.py`, `plot_places.py`, `plot_normal.py`, `plot_deviation.py`, `plot_confidence.py`, `plot_score.py` and `plot_lasting.py` also test the second match when it is in `data/raw/`. `plot_changes.py`, `plot_slow.py`, `plot_ball.py`, `plot_company.py`, `plot_list.py`, `plot_how_small.py` and `plot_blind.py` take any of the open matches.
 
 All limits were set with the seven open matches. Two more are closed until the last test before the release, and [what they have to show](last-test.md) is written down already.

@@ -14,6 +14,7 @@ From the positions of all players and the ball, 25 times per second, to numbers 
 - [Does it last](#does-it-last)
 - [When did it change](#when-did-it-change), suddenly or little by little, who goes to another place then, and who goes with him; and what changes [at half-time](#at-half-time)
 - [One list of all changes](#one-list-of-all-changes), [how small a change it finds](#how-small-a-change-does-it-find), and [what it could not see](#what-could-it-not-see)
+- [One record for the report](#one-record-for-the-report): every change with the chart that proves it, and with what speaks against it
 - [From match to match](#from-match-to-match)
 - [How sure is it](#how-sure-is-it)
 
@@ -380,6 +381,29 @@ This is known without any change. A step comes into the list when it is worth it
 Before this test it was much worse. When somebody had zoomed in during a match, two of five lists told of a change that never happened. What was wrong there is [question 4](#how-sure-is-it) below.
 
 `python checks/plot_blind.py J03WPY` draws the first picture. With `4` behind it, it does the whole test (about five minutes for every match).
+
+## One record for the report
+
+The list is only words. A coach wants to see it, and an analyst wants the numbers. So `main.py` also saves everything about the changes in one file, `reports/<match>.json`. The report, and later the app, a language model and the screen next to the pitch, will read this file and nothing else. So nobody can say anything that the system has not found, and nobody has to choose a picture for it.
+
+**A change is a list of facts. A fact can be said in one sentence, and it brings the chart that proves it:**
+
+| a fact | for example | its chart |
+|---|---|---|
+| a metric has left its level | Nürnberg without the ball: 40.0 m wide, then 33.8 m | this metric in every minute of the half |
+| somebody goes to another place | Karbownik, from back left to middle, 18 m | the ten players before that and after it |
+| the team stands in another way since half-time | Rostock's ten places without the ball: moved by 4.8 m | the ten places in both halves |
+| the team is not as usual, again and again | Nürnberg from 40:00 to 51:00, 14 points | how far it is from its normal, every minute |
+
+The first fact says what has changed, so its chart is the first one to show. Whoever tells another fact shows the chart of that one.
+
+- **A chart has to prove its fact.** All numbers of a chart are in the file. Before it is written, the numbers of every fact are worked out once more, from its chart alone. When they are not the same, the program stops. That is no formality: on its first day this rule found two charts that did not show what was said.
+- **What is usual stands next to it.** Nürnberg becomes 6.2 m narrower. Between two such parts of a half up to 2.4 m would mean nothing.
+- **And so does what speaks against it.** When the game is played near its own goal, a team without the ball is narrower anyway. So next to every metric stands what it would be now if only the ball had gone somewhere else. For that the system measures how this metric follows the ball, in the minutes before the change, in those after it and in the other half, each on its own. After 16:00 the ball is 12 m nearer to Nürnberg's goal. That alone would make the team 39.0 m wide, and not 33.8 m.
+- **What came before it and after it** is there, too: the shots and the balls won of both teams. That one thing comes after another is no proof that it is the reason, and the record never says so.
+- **What nobody could see** is there as well, and how often the list is wrong.
+
+How the file is built is written down in [code.md](code.md#the-record-of-a-match).
 
 ## From match to match
 

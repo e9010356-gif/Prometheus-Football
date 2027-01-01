@@ -19,7 +19,7 @@ That is the picture above. Rostock's ten places move by 4.8 m without the ball a
 
 ### A team that leads 1–0 closes up at the end
 
-In these five matches two changes of a team last. Both come in the last quarter of an hour, and both times it is the team that leads 1–0: without the ball Nürnberg is 32 m wide instead of 40, and Düsseldorf 32 instead of 41. No other of the five matches is a 1–0 at that time. Two cases are a first hint, not a rule: Kaiserslautern also closes up late, at 1–1, and St. Pauli, 0–1 down and with ten men, little by little through most of the second half.
+In these five matches two changes of a team last. Both come in the last quarter of an hour, and both times it is the team that leads 1–0: without the ball Nürnberg is 32 m wide instead of 40, and Düsseldorf 32 instead of 41. That is not just because they are pushed back: from where the ball is then one would expect 38 to 39 m. No other of the five matches is a 1–0 at that time. Two cases are a first hint, not a rule: Kaiserslautern also closes up late, at 1–1, and St. Pauli, 0–1 down and with ten men, little by little through most of the second half.
 
 ![The count of both teams through the match Düsseldorf - Nürnberg](docs/images/day26_lasting_J03WPY.png)
 *Düsseldorf – Nürnberg 0–1. Once per minute: does the team play as usual? One brick = one "no", with the ball or without it; a usual minute takes them all away. From nine bricks on the change is lasting.*
@@ -140,7 +140,9 @@ The seven matches were played again, seen by cameras that follow the ball and sh
    ![What if a back line had crept back by 30 cm per minute?](docs/images/day36_creeping_back.png)
    *What if? From the 60th minute on the back four of Düsseldorf creeps back by 30 cm per minute. Left: the last ten minutes, and where these four really stood. Right: the distance from the back line to the opponents, one dot per minute, and what the system makes of it.*
 
-9. *Next:* write a **report** with the evidence.
+9. **Keep the evidence.** Every change is saved as a list of facts. A fact can be said in one sentence, and it brings the chart that proves it, with all numbers in it, and with what speaks against it. When a chart does not show what its fact says, the program refuses to save it. So a report, an app or a language model can only tell what has been found ([more](docs/how-it-works.md#one-record-for-the-report)).
+
+10. *Next:* a **report** that a coach can read in 30 seconds.
 
 It is made to run during a match: played as if it were live, a recording gives the same numbers, and every number is there at most 8 s later. (A change takes some minutes: before that it could be luck.) Every rule in detail: **[docs/how-it-works.md](docs/how-it-works.md)**
 
@@ -160,7 +162,7 @@ It is made to run during a match: played as if it were live, a recording gives t
 | V2 | phone camera, for lower leagues and academies | planned |
 | V3 | TV broadcast, wide shots only | planned |
 
-Done in V0: reading, sorting, measuring, comparing, the normal profile of each half with and without the ball, the deviation score through the match, what is behind it, how sure it is, whether it lasts, when it changes, suddenly or little by little, who goes to another place then and who goes with him, what changes at half-time, how a team stands in its earlier matches, one list of all changes, how small a change it finds, and when it could not see one. All limits are set with seven matches. Two more Bundesliga matches stay closed until the last test before the release, and [what they have to show](docs/last-test.md) is written down already. Next: evidence report.
+Done in V0: reading, sorting, measuring, comparing, the normal profile of each half with and without the ball, the deviation score through the match, what is behind it, how sure it is, whether it lasts, when it changes, suddenly or little by little, who goes to another place then and who goes with him, what changes at half-time, how a team stands in its earlier matches, one list of all changes, how small a change it finds, when it could not see one, and one record with the evidence for all of that. All limits are set with seven matches. Two more Bundesliga matches stay closed until the last test before the release, and [what they have to show](docs/last-test.md) is written down already. Next: the report.
 
 ## Quick start
 
@@ -191,7 +193,7 @@ python checks/plot_matches.py   # Düsseldorf from match to match, and the pictu
 
 `python checks/check_bundesliga.py` compares what is read with what DFL and the paper about this data say: frames, goals, goalkeepers, sides, substitutions and red cards are right in all five matches.
 
-Run everything from the project folder. On Windows it is `py` instead of `python`. Figures are saved to `figures/`, and what is normal for each team to `profiles/`.
+Run everything from the project folder. On Windows it is `py` instead of `python`. Figures are saved to `figures/`, what is normal for each team to `profiles/`, and the record of every match to `reports/`.
 
 ## What is where
 
