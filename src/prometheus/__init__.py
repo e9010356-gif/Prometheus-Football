@@ -27,6 +27,9 @@ changes          when does a team change, and what: the steps of its metrics, an
 half_time        does a team stand in another way since half-time, and how soon is that known?
 change_list      everything that changes in a match in one list: when, who, what, how sure, and since when it is known
 sight            at which times would the list have a large change in it, and when could nobody see one?
+record           the record of a match: every change as facts, and every fact with the chart that proves it. Its form, and
+                 the check of it
+evidence         makes this record from the tables of all the others
 shuffle          matches in which nothing changes, to count false alarms
 camera           a match as a camera would see it, to find out how much has to be in view
 pitch            the size of the pitch and its markings

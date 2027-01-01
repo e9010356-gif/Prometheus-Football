@@ -12,36 +12,37 @@ same club, tell how far from its normal it is through the match and how sure tha
 is, list what happens around the game (goals, substitutions, cards), and put
 everything that changes into one list: when, who, from what to what, how sure that
 is, and when a live match has known it, and at which times it could not see a change.
-Then follow the shape of the teams in the
-seconds after the ball changes hands, and count passes, shots and goals. The next
-step (the report) will plug in here.
+All of that is saved as one record (reports/), and the list is printed from it. The
+next step, a report that can be read, will only need this file. Then follow the shape
+of the teams in the seconds after the ball changes hands, and count passes, shots and
+goals.
 """
 import math
 import sys
 import time
-from types import SimpleNamespace
 
 import pandas as pd
 
-from prometheus.change_list import all_changes
+from prometheus.change_list import FALSE_ALARMS, all_changes
 from prometheus.confidence import LEVELS
 from prometheus.deviation import MINUTES, common_state, deviation, farthest, whole_halves
-from prometheus.display import NAMES, called, in_words, mmss, move_in_words
+from prometheus.display import NAMES, called, in_words, mmss
 from prometheus.earlier import ANOTHER, earlier_matches, whole_match
 from prometheus.event_metrics import half_totals, pressing
 from prometheus.event_windows import around, average, change
+from prometheus.evidence import make_record
 from prometheus.half_time import new_places
 from prometheus.lasting import PHASES, WORDS
-from prometheus.match_context import circumstances, context_events, score_state
+from prometheus.match_context import context_events, score_state
 from prometheus.matches import find, load
-from prometheus.normal_profile import (RANGE, START, compare, match_normals, places_apart, save_normals,
-                                       usual_distance)
+from prometheus.normal_profile import START, compare, match_normals, normal_range, places_apart, save_normals
 from prometheus.phases import balls_won, phase_tables, play_state, turnovers
 from prometheus.places import average_places, changed_places, find_places, looks, places_moved
 from prometheus.possession import team_in_possession
+from prometheus.record import save_record
 from prometheus.schema import BALL, TEAMS, attack_direction, turn, validate, validate_events
 from prometheus.shape import OWN_GOAL_X
-from prometheus.sight import DROP, WAY, sight
+from prometheus.sight import sight
 from prometheus.team_metrics import match_metrics
 from prometheus.time_windows import PHASE_COVERAGE, frames_in, window_means
 from prometheus.zones import THIRDS, zone_shares, zones
@@ -129,8 +130,7 @@ def normal_table(normals, phases, team, minutes):
     columns = {}
     for (whose, phase, period), normal in normals.items():
         if whose == team:
-            usually = phases[team][phase]["n_players"].notna().mean() * minutes * 60  # seconds of this phase in them
-            around = RANGE * usual_distance(phase, usually, normal.seconds)
+            around = normal_range(normal, phase, phases[team][phase], minutes)
             columns[f"{phase} P{period}"] = [f"{normal.average[metric]:.1f} +/- {around[metric]:.1f}"
                                              for metric in SUMMARY]
     return pd.DataFrame(columns, index=list(SUMMARY.values()))
@@ -181,56 +181,62 @@ def clock_in_words(minute):
     return f"{int(minute)}:{'30' if minute % 1 else '00'}"
 
 
+def facts_about(entry, about):
+    """What is said about one thing in a change of a record: "places", "metric", "players" or "count" (record.py)."""
+    return [fact for fact in entry["facts"] if fact["about"] == about]
+
+
 def when_in_words(entry, minutes):
     """When a change was, and how sure that is: "period 2, 17:00 (possible from 16:00 to 18:00)".
 
-    entry: from all_changes(); minutes: how long this half is
+    entry: one of the changes of a record, minutes: how long this half is
     """
-    half = f"period {entry.period}, "
-    pace = entry.metrics[0]["pace"] if entry.metrics and not entry.moves else None
-    if entry.latest == 0:  # that is before the first minute, and only the second half has something before it
+    half, metrics = f"period {entry['period']}, ", facts_about(entry, "metric")
+    moves = [move for fact in facts_about(entry, "players") for move in fact["moves"]]
+    pace = metrics[0]["pace"] if metrics and not moves else None
+    if entry["latest"] == 0:  # that is before the first minute, and only the second half has something before it
         return "at half-time"
     if pace == "little by little":
-        begin, end = entry.metrics[0]["begin"], entry.metrics[0]["end"]
+        begin, end = metrics[0]["begin"], metrics[0]["end"]
         return half + f"{pace} from about {begin}:00 to " + ("the end" if end >= minutes else f"{end}:00")
-    if not entry.moves and not entry.metrics:  # only the count has seen it
-        return half + f"between {clock_in_words(entry.earliest)} and {clock_in_words(entry.latest)}"
-    if len(entry.moves) > 1 and entry.earliest < entry.latest:
-        return half + f"{entry.earliest}:00 to {entry.latest}:00"
-    one = entry.moves[0] if entry.moves else entry.metrics[0]
+    if not moves and not metrics:  # only the count has seen it
+        return half + f"between {clock_in_words(entry['earliest'])} and {clock_in_words(entry['latest'])}"
+    if len(moves) > 1 and entry["earliest"] < entry["latest"]:
+        return half + f"{entry['earliest']}:00 to {entry['latest']}:00"
+    one, = (moves or metrics)[:1]
     doubt = f" (possible from {math.floor(one['earliest'])}:00 to {math.ceil(one['latest'])}:00)"
     return half + clock_in_words(one["minute"]) + (doubt if one["earliest"] < one["latest"] else "") + {
         None: "", "": ", suddenly or little by little"}.get(pace, f", {pace}")
 
 
-def what_in_words(entry, apart):
-    """What has changed, one line for each part of it. The first one goes on in the line that says when it was.
-
-    apart: {phase: how many meters the ten places of this team are from those of the first half}, on average
-    """
-    moves = [f"{called(one['player_id'])} goes {move_in_words(SimpleNamespace(**one))}" for one in entry.moves]
-    if entry.kind == "players":
+def what_in_words(entry):
+    """What has changed, one line for each part of it. The first one goes on in the line that says when it was."""
+    moves = [move for fact in facts_about(entry, "players") for move in fact["moves"]]
+    said = [f"{one['player']} goes {one['words']}" for one in moves]
+    places = facts_about(entry, "places")
+    if entry["kind"] == "players":
         if len(moves) == 1:
-            return moves
+            return said
         lines = [f"{len(moves)} players go to another place"]
-    elif entry.kind == "both":
-        lines = [f"the teams play {'farther apart' if entry.farther else 'closer together'}"]
+    elif entry["kind"] == "both":
+        lines = [f"the teams play {'farther apart' if entry['farther'] else 'closer together'}"]
     else:
-        lines = ["the team stands in another way" if entry.places is not None else WORDS[entry.kind]]
-    if entry.places is not None:
-        lines.append(f"The ten places: moved by {apart['with']:.1f} m with the ball, "
-                     f"{apart['without']:.1f} m without it")
-    for one in entry.metrics:
-        said = [f"{in_words(one['metric'], one[f'was_{phase}'])} -> {in_words(one['metric'], one[f'now_{phase}'])} "
-                f"{phase} the ball" for phase in PHASES if one[f"was_{phase}"] == one[f"was_{phase}"]]
-        lines.append(f"{NAMES[one['metric']]}{', ' + one['team'] if entry.kind == 'both' else ''}: {', '.join(said)}"
+        lines = ["the team stands in another way" if places else WORDS[entry["kind"]]]
+    for one in places:
+        lines.append("The ten places: moved by " + ", ".join(
+            f"{one[phase]['moved']:.1f} m {words}" for phase, words in (("with", "with the ball"), ("without", "without it"))
+            if one[phase]))
+    for one in facts_about(entry, "metric"):
+        levels = [f"{in_words(one['metric'], one[phase]['was'])} -> {in_words(one['metric'], one[phase]['now'])} "
+                  f"{phase} the ball" for phase in PHASES if one[phase]]
+        lines.append(f"{one['name']}{', ' + one['team'] if entry['kind'] == 'both' else ''}: {', '.join(levels)}"
                      + (f"; also {', '.join(NAMES[metric] for metric in one['also'])}" if one["also"] else ""))
-    same_time = entry.earliest == entry.latest or not entry.moves
-    return lines + [move if same_time else f"{one['minute']}:00 {move}" for one, move in zip(entry.moves, moves)]
+    same_time = entry["earliest"] == entry["latest"] or not moves
+    return lines + [words if same_time else f"{one['minute']}:00 {words}" for one, words in zip(moves, said)]
 
 
 def seen_in_words(there):
-    """When a change would be seen. there: (from which minute, to which one), or None, as in sight(). Only the second half
+    """When a change would be seen. there: [from which minute, to which one], or None, as in a record. Only the second half
     has something to compare with from the first minute on"""
     if there is None:
         return "no decision"
@@ -238,44 +244,40 @@ def seen_in_words(there):
     return f"{'half-time' if begin == 0 else clock_in_words(begin)} to {clock_in_words(end)}"
 
 
-def print_sight(could):
-    """Print at which times a change would be in the list. could: from sight()"""
-    names = {"team": f"a team drops back by {DROP} m", "home": f"a home player goes {WAY} m somewhere else",
-             "away": f"an away player goes {WAY} m somewhere else"}
-    rows = {text: [seen_in_words(there) for there in could[what]] for what, text in names.items()}
-    rows["everybody in view"] = [f"{half.in_view:.0f} of {half.play:.0f} min of play" for half in could.itertuples()]
-    print(pd.DataFrame.from_dict(rows, orient="index", columns=[f"period {period}" for period in could.index]).to_string())
+def print_sight(halves, large):
+    """Print at which times a change would be in the list. halves, large: of a record"""
+    names = {"team": f"a team drops back by {large['team']} m",
+             "home": f"a home player goes {large['player']} m somewhere else",
+             "away": f"an away player goes {large['player']} m somewhere else"}
+    rows = {text: [seen_in_words(half["would_see"][what]) for half in halves] for what, text in names.items()}
+    rows["everybody in view"] = [f"{half['in_view']} of {half['play']} min of play" for half in halves]
+    print(pd.DataFrame.from_dict(rows, orient="index", columns=[f"period {half['period']}" for half in halves]).to_string())
 
 
-def print_list(entries, minutes, context, apart, could=None):
+def print_list(changes, minutes):
     """Print every change of the match: when it was, or may have been, the score, what is different since then, what
     else happens at the same time, whether it lasts, how sure that is, and when a live match has known it.
 
-    entries: from all_changes(), minutes: {period: how long it is}, context: from context_events()
-    apart: {team: {phase: meters}}, as in what_in_words()
-    could: from sight(). What is another one after half-time may have changed earlier, when nobody could see it
+    changes: of a record, minutes: {period: how long it is}
     """
-    for number, entry in enumerate(entries, start=1):
-        score, here = circumstances(context, entry.period, entry.minute, entry.earliest, entry.latest)
-        first, *more = what_in_words(entry, apart.get(entry.team))
-        whose = "both teams" if entry.kind == "both" else entry.team
-        print(f"{number:3}. {whose}, {when_in_words(entry, minutes[entry.period])}, at {score}: {first}")
-        if entry.latest == 0 and could is not None:
-            _, last = could.loc[1, entry.team] or (0, 0)
-            if minutes[1] - last > START:
-                more.append("or before that: in the first half nobody could have seen it"
-                            + (f" after {last}:00" if last else ""))
-        here = [event for event in here if event != "half-time"]
-        if here:
-            more.append(f"at the same time: {'; '.join(here)}")
-        for one in entry.counted:
-            more.append(f"{one['team'] + ' is ' if entry.kind == 'both' else ''}not as usual from {mmss(one['begin'])} to "
-                        f"{mmss(one['end'])}, {one['points']} points: "
-                        + ("it lasts" if one["verdict"] == "lasting" else "but the half is over"))
-        half = f"period {entry.period}, " if entry.latest == 0 else ""
-        more.append(f"confidence {entry.confidence}, known at {half}{clock_in_words(entry.known)}")
+    for number, entry in enumerate(changes, start=1):
+        first, *more = what_in_words(entry)
+        whose = "both teams" if entry["kind"] == "both" else entry["team"]
+        print(f"{number:3}. {whose}, {when_in_words(entry, minutes[entry['period']])}, "
+              f"at {entry['score']['home']}-{entry['score']['away']}: {first}")
+        if entry["unseen_since"] is not None:
+            more.append("or before that: in the first half nobody could have seen it"
+                        + (f" after {entry['unseen_since']}:00" if entry["unseen_since"] else ""))
+        if entry["same_time"]:
+            more.append(f"at the same time: {'; '.join(entry['same_time'])}")
+        for one in facts_about(entry, "count"):
+            more.append(f"{one['team'] + ' is ' if entry['kind'] == 'both' else ''}not as usual from "
+                        f"{mmss(60 * one['begin'])} to {mmss(60 * one['end'])}, {one['points']} points: "
+                        + ("it lasts" if one["lasts"] else "but the half is over"))
+        half = f"period {entry['period']}, " if entry["latest"] == 0 else ""
+        more.append(f"confidence {entry['confidence']}, known at {half}{clock_in_words(entry['known'])}")
         print("".join(f"       {line}\n" for line in more), end="")
-    if not entries:
+    if not changes:
         print("  nothing")
 
 
@@ -420,15 +422,16 @@ def main(name):
 
     print("\nWhat changes? Everything in one list: when, who, from what to what, and how sure that is. Known = the "
           "minute of the same\nhalf in which a live match says so for the first time. When nothing changes, 1 list "
-          "in 20 says something anyway:")
-    context, lengths = context_events(match, events, state), tables["home"].groupby("period")["timestamp"].max() / 60
-    apart = {team: {phase: places_apart(remembered[team, phase, 2], remembered[team, phase, 1]).mean()
-                    for phase in phases[team]} for team in phases}
-    could = sight(phases, seen)
-    print_list(all_changes(phases, seen, scores, context, places), lengths, context, apart, could)
+          f"in {FALSE_ALARMS['any']} says something anyway:")
+    context, won = context_events(match, events, state), balls_won(match, owner, state)
+    record = make_record(name, clubs, all_changes(phases, seen, scores, context, places), sight(phases, seen), context,
+                         phases, seen, scores, normals, remembered, events, won)
+    save_record(f"reports/{name}.json", record)
+    print_list(record["changes"], {half["period"]: half["minutes"] for half in record["halves"]})
     print("\nWhat could it see? A change is only in this list when there is enough to see before it and after it. At these "
           "times\nit would be in it in 9 of 10 matches. At all other times there is no decision:")
-    print_sight(could)
+    print_sight(record["halves"], record["large_change"])
+    print(f"Saved for the report, every change with the evidence for it: reports/{name}.json")
 
     print("\nWhat is different after half-time: the whole second half against the whole first one, 1 = the edge\n"
           f"(- = less than {ENOUGH} min of play at the same score, no answer):")
@@ -443,7 +446,6 @@ def main(name):
         shares = zone_shares(turn(has_it, direction[team]))
         print(shares.round().astype("Int64").rename_axis(index=None, columns=team).to_string(na_rep="-"))
 
-    won = balls_won(match, owner, state)
     print("\nBalls won in open play:")
     for team in phases:
         place = turn(won[won["team"] == team], direction[team])
@@ -481,8 +483,9 @@ def main(name):
               + f", nearest player to the ball {nearest.iloc[0]:.1f} -> {nearest.iloc[-1]:.1f} m")
 
     print("\nWhat happens around the game, with the score after it:")
-    for event in context.itertuples():
-        print(f"  {event.home}-{event.away} at period {event.period}, {mmss(event.timestamp)}: {event.what}")
+    for event in record["events"]:
+        print(f"  {event['score']['home']}-{event['score']['away']} at period {event['period']}, {event['clock']}: "
+              f"{event['what']}")
 
     lasts = score["home_state"].value_counts() / frames_in(tables["home"], 1)
     print("Home is " + ", ".join(f"{word} for {lasts.get(word, 0):.1f} min" for word in ("ahead", "level", "behind")))

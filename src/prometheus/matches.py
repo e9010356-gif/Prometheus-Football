@@ -3,6 +3,8 @@
   find()     the full name of a match: "2" -> "Sample_Game_2". An error when it does not exist or is not here
   load()     its positions and events in the common formats, and who plays
   is_here()  has it been downloaded? (get_data.py does that)
+  title()    the clubs and the date, for a headline
+  source()   who has published it. Whoever shows something that is made of this data has to say so
 
 The rest of the system does not know where a match comes from, and it does not have to.
 """
@@ -15,6 +17,9 @@ from prometheus import dfl_adapter, dfl_events, metrica_adapter, metrica_events
 
 RAW = "data/raw"
 METRICA = ["Sample_Game_1", "Sample_Game_2"]  # nobody knows which clubs these are
+SOURCES = {  # of both, for whoever shows something that is made of their data
+    "Metrica": "Metrica Sports sample data, https://github.com/metrica-sports/sample-data",
+    "DFL": "Deutsche Fußball Liga (DFL), CC BY 4.0: Bassek et al. 2025, https://doi.org/10.1038/s41597-025-04505-y"}
 BUNDESLIGA = {  # Fortuna Düsseldorf at home, in time order: what is usual for this team is known from the matches before
     "J03WOH": "Fortuna Düsseldorf - Jahn Regensburg, 26 August 2022",
     "J03WOY": "Fortuna Düsseldorf - Hansa Rostock, 10 September 2022",
@@ -54,6 +59,16 @@ def find(short):
         raise FileNotFoundError(f"{name} is not here yet. This command gets it: "
                                 f"python get_data.py{' bundesliga' if name in BUNDESLIGA else ''}")
     return name
+
+
+def title(name):
+    """The clubs and the date of a match, or its name when nobody knows them."""
+    return BUNDESLIGA.get(name, name.replace("_", " "))
+
+
+def source(name):
+    """Who has published the data of a match. None: it is not one of the open matches."""
+    return SOURCES["Metrica"] if name in METRICA else SOURCES["DFL"] if name in BUNDESLIGA else None
 
 
 def load(short):

@@ -41,13 +41,21 @@ def move_in_words(move):
     return f"{move.meters:.0f} m to the " + ("left" if left > 0 else "right")
 
 
+def unit(metric):
+    """What a metric is measured in."""
+    return "m²" if metric == "hull_area" else "m"
+
+
+def digits(metric):
+    """How many digits after the point are said of a metric."""
+    return 0 if metric == "hull_area" else 1
+
+
 def in_words(metric, value):
     """The value of a metric with its unit, or with the side it points to: '7.6 m', '958 m²', '10.9 m to the right'."""
-    if metric == "hull_area":
-        return f"{value:.0f} m²"
     if metric == "centroid_y":
         return f"{abs(value):.1f} m to the {'right' if value < 0 else 'left'}"
-    return f"{value:.1f} m"
+    return f"{value:.{digits(metric)}f} {unit(metric)}"
 
 
 def reason(moment):

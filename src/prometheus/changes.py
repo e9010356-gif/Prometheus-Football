@@ -46,6 +46,7 @@ For the metrics of a team the first one was tried, too. It lost as many changes 
   since_last_change()               what the next half remembers of every metric
   since_last_step()                 and of every player
   metric_changes(), place_steps()   the changes of one of these series
+  halves_of()                       every half of a team, with what it remembers and the changes of every metric
   moves_in_half()                   the steps of all players of a team: everybody alone, and then beside each other
 """
 import numpy as np
@@ -268,6 +269,21 @@ def metric_changes(metric, values, play, view, before=None, price=PRICE):
             for a, b, one in zip(froms, tos, changes)]
 
 
+def halves_of(split, price=PRICE):
+    """Every half of a team with its changes, one after the other: (period, series, before, found).
+
+    split:  {phase: metric table}
+    series: from metric_series(), before: from since_last_change(), nothing in the first half
+    found:  {metric: what metric_changes() has found in it}
+    """
+    before = {}
+    for period in split[PHASES[0]]["period"].unique():
+        series = metric_series(split, period)
+        found = {metric: metric_changes(metric, *one, before.get(metric), price) for metric, one in series.items()}
+        yield period, series, before, found
+        before = since_last_change(series, found)
+
+
 def place_misfits(values, play, before=None):
     """steps.misfits() of the place of a player, for all prices of a step alike.
 
@@ -346,14 +362,18 @@ def since_last_step(series, moves):
     return {player: tuple(part[begin.get(player, 0):] for part in one) for player, one in series.items()}
 
 
+def way_of(minutes, begin, end):
+    """How far a line has gone from its old level to the new one, one row per minute: 0 before the change, 1 after it."""
+    clock = np.arange(minutes)[:, None] + 0.5
+    return np.clip((clock - begin) / (end - begin), 0, 1) if end > begin else (clock > begin).astype(float)
+
+
 def both_levels(values, play, begin, end):
     """The level before a change and the one after it, for every column: of the line that is nearest to the values.
 
     begin, end: the change, in rows of values. For a step these are the averages before it and after it.
     """
-    clock = np.arange(len(values)) + 0.5
-    way = np.clip((clock - begin) / (end - begin), 0, 1) if end > begin else (clock > begin).astype(float)
-    way, middle = way[:, None], average_of(values, play)
+    way, middle = way_of(len(values), begin, end), average_of(values, play)
     with np.errstate(divide="ignore", invalid="ignore"):  # nothing was played before the change, or after it
         half_way = (way * play).sum(axis=0) / play.sum(axis=0)
         whole = average_of((way - half_way) * (values - middle), play) / average_of((way - half_way) ** 2, play)
@@ -378,16 +398,12 @@ def team_changes(phases, price=PRICE):
     """
     rows = []
     for team, split in phases.items():
-        before = {}
-        for period in split["with"]["period"].unique():
-            series = metric_series(split, period)
-            found = {metric: metric_changes(metric, *one, before.get(metric), price) for metric, one in series.items()}
+        for period, _, _, found in halves_of(split, price):
             for kind, metrics in KINDS.items():
                 rows += together([
                     {"team": team, "kind": kind, "period": period, **change._asdict(), "metric": metric,
                      "was_with": was[0], "now_with": now[0], "was_without": was[1], "now_without": now[1]}
                     for metric in metrics for change, was, now in found[metric]])
-            before = since_last_change(series, found)
     return in_time_order(rows, {
         "team": object, "kind": object, "period": int, "begin": int, "end": int, "minute": float, "earliest": float,
         "latest": float, "pace": object, "strength": float, "metric": object, "also": object, "was_with": float,

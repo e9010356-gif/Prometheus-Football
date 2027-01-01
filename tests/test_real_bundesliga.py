@@ -8,10 +8,11 @@ import pytest
 
 from prometheus import matches
 from prometheus.camera import through_camera
-from prometheus.changes import player_moves, team_changes
+from prometheus.changes import halves_of, player_moves, team_changes
 from prometheus.dfl_adapter import load_match, written_down
+from prometheus.evidence import metric_fact
 from prometheus.half_time import new_places
-from prometheus.normal_profile import match_normals, places_apart
+from prometheus.normal_profile import learn, match_normals, places_apart
 from prometheus.phases import phase_tables, play_state
 from prometheus.places import changed_places, find_places, looks
 from prometheus.possession import team_in_possession
@@ -114,6 +115,16 @@ def test_nuernberg_closes_up_in_the_second_half(nuernberg):
     alone = {team: {phase: table[table["period"] == 2] for phase, table in split.items()}
              for team, split in phases.items()}
     assert "width" not in team_changes(alone)["metric"].tolist()
+
+
+def test_nuernberg_is_not_narrower_because_the_ball_is_nearer_to_its_goal(nuernberg):
+    # After that the ball is 12 m nearer to its goal. But that explains one of the six meters.
+    _, phases = nuernberg
+    split = phases["away"]
+    change, (*_, half) = team_changes({"away": split}).iloc[0].to_dict(), halves_of(split)
+    fact = metric_fact(change, half, {phase: learn(table[table["period"] == 2]) for phase, table in split.items()}, split)
+    assert fact["without"] == {"was": 40.0, "now": 33.8, "usual": 2.4, "expected": 39.0, "ball": [60.3, 48.1]}
+    assert fact["with"]["expected"] > fact["with"]["was"] > fact["with"]["now"]      # with the ball it would be wider there
 
 
 @pytest.mark.parametrize("width, found", [(70, [["away", "width"]]), (50, [])])

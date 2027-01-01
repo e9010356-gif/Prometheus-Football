@@ -23,6 +23,7 @@ less play is behind it, the more. In one half this cannot be measured well, so a
   match_normals()     the normal of every half of a match, and what is remembered of it
   normal_over_time()  the normal of every metric at every moment, as a live match would know it
   usual_distance()    how far an average usually is from the normal when nothing has changed
+  normal_range()      how far the average of the last minutes may be from it
   minute_noise()      where the numbers in MINUTE_NOISE come from
   same_view()         was about as much in view in both of two parts? Only then can they be compared (Day 37)
   places_apart()      how far each of the ten places is from where it normally is
@@ -301,6 +302,15 @@ def usual_distance(phase, seconds, learned_from):
     if np.ndim(longer) == 0:
         return pd.Series(MINUTE_NOISE[phase]) * longer
     return pd.DataFrame({metric: noise * longer for metric, noise in MINUTE_NOISE[phase].items()})
+
+
+def normal_range(normal, phase, table, minutes):
+    """How far an average of the last `minutes` may be from the normal, for every metric: RANGE usual distances.
+
+    table: the metric table of this phase. It knows how much of these minutes is played with (or without) the ball
+    """
+    seconds = table["n_players"].notna().mean() * minutes * 60
+    return RANGE * usual_distance(phase, seconds, normal.seconds)
 
 
 def minute_noise(table):

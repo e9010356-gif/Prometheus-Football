@@ -49,6 +49,9 @@ CLOSE = 5   # minutes between the best moments of two changes that are told as o
 LATE = 10   # minutes: the count needs a while, so its first point may come so long after a change
 SURE = 1.5  # times the price: so clear is a change that needs no second proof
 LENGTH = {"depth", "def_mid_gap", "mid_att_gap"}  # how long a team is, and its parts
+# In 1 of so many matches in which nothing has changed there is something in the list anyway, when the match is over; and
+# something with high confidence. Counted in 5,600 shuffled matches (Day 34 and 36, checks/plot_list.py).
+FALSE_ALARMS = {"any": 20, "high": 350}
 MOMENT = ("minute", "earliest", "latest")         # when a change was, and when it may also have been
 
 
@@ -97,17 +100,27 @@ class Entry:
         return grows(self.metrics[0]) if self.metrics else self.counted[0]["about"][BETWEEN]
 
     @property
-    def confidence(self):
-        """"high" when two proofs agree, or when one alone is SURE times as clear as it has to be. "medium" otherwise.
+    def proofs(self):
+        """What speaks for it, each on its own: "places", "metric", "players", "teammates", and "count" when it lasts.
 
         A teammate who moves is a second proof beside somebody whose own move is clear without any help. The gap between
         the teams is one proof, although both of them see it.
         """
-        player = max((one["strength"] for one in self.moves), default=0)
-        proofs = [self.metrics, self.lasts, self.places is not None, self.moves,
-                  len(self.moves) > 1 and player > PLAYER_PRICE]
-        clear = max(player / PLAYER_PRICE, *(one["strength"] / PRICE for one in self.metrics), 0)
-        return "high" if sum(map(bool, proofs)) > 1 or clear > SURE else "medium"
+        alone = any(one["strength"] > PLAYER_PRICE for one in self.moves)
+        there = {"places": self.places is not None, "metric": self.metrics, "players": self.moves,
+                 "teammates": alone and len(self.moves) > 1, "count": self.lasts}
+        return [name for name, proof in there.items() if proof]
+
+    @property
+    def clear(self):
+        """How clear it is: of its clearest metric or player, in times of what it takes alone (1 = just enough)."""
+        return max([one["strength"] / PLAYER_PRICE for one in self.moves]
+                   + [one["strength"] / PRICE for one in self.metrics], default=0)
+
+    @property
+    def confidence(self):
+        """"high" when two proofs agree, or when one alone is SURE times as clear as it has to be. "medium" otherwise."""
+        return "high" if len(self.proofs) > 1 or self.clear > SURE else "medium"
 
     def add(self, name, row):
         """One more proof. name: the list it goes into, row: with a column `known`."""

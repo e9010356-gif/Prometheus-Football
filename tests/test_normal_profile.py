@@ -9,8 +9,8 @@ import pytest
 from hand_made import FPS, NAMES, SPOTS, a_normal, a_table, a_team, out_of_view, players, swapped
 from prometheus.normal_profile import (LIMIT, METRICS, MINUTE_NOISE, PLACE_FLOOR, PLACE_LIMIT, REMEMBERED, START,
                                        Normal, Play, compare, how_far_places, learn, load_normals, match_normals,
-                                       minute_noise, mix, normal_of_half, normal_over_time, places_apart, same_view,
-                                       save_normals, usual_distance, usual_stray)
+                                       minute_noise, mix, normal_of_half, normal_over_time, normal_range, places_apart,
+                                       same_view, save_normals, usual_distance, usual_stray)
 from prometheus.places import ENOUGH
 from prometheus.time_windows import between, window_seconds
 
@@ -351,6 +351,13 @@ def test_the_more_play_the_nearer_an_average_is():
     assert one.to_dict() == pytest.approx(MINUTE_NOISE["with"])
     assert usual_distance("with", 240, np.inf).to_dict() == pytest.approx((one / 2).to_dict())
     assert usual_distance("with", 120, 120).to_dict() == pytest.approx(one.to_dict())  # both are only half known
+
+
+def test_how_far_the_last_minutes_may_be():
+    # A team has the ball for a fifth of the time. So behind an average of five minutes there is one minute of play.
+    table, normal = a_table([(120, 40), (480, None)]), a_normal(240, 40)
+    assert normal_range(normal, "with", table, 5).to_dict() == pytest.approx(
+        (2 * usual_distance("with", 60, 240)).to_dict())
 
 
 def test_one_distance_for_every_moment():
