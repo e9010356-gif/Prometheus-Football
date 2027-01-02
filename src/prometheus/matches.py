@@ -1,10 +1,11 @@
 """The open matches this system can read, by their names (Day 27).
 
-  find()     the full name of a match: "2" -> "Sample_Game_2". An error when it does not exist or is not here
-  load()     its positions and events in the common formats, and who plays
-  is_here()  has it been downloaded? (get_data.py does that)
-  title()    the clubs and the date, for a headline
-  source()   who has published it. Whoever shows something that is made of this data has to say so
+  full_name()  "2" -> "Sample_Game_2". An error when there is no such match
+  find()       the same, and also an error when it has not been downloaded
+  load()       its positions and events in the common formats, and who plays
+  is_here()    has it been downloaded? (get_data.py does that)
+  title()      the clubs and the date, for a headline
+  source()     who has published it. Whoever shows something that is made of this data has to say so
 
 The rest of the system does not know where a match comes from, and it does not have to.
 """
@@ -49,12 +50,17 @@ def is_here(name):
     return all(os.path.exists(path) for path in paths(name))
 
 
-def find(short):
+def full_name(short):
     """The full name of a match. "1" and "2" are the two sample matches, and small letters are fine too."""
     names = {name.lower(): name for name in [*METRICA, *BUNDESLIGA]} | {name[-1]: name for name in METRICA}
     if short.lower() not in names:
         raise ValueError(f"There is no match {short!r}. These are the matches: {', '.join([*METRICA, *BUNDESLIGA])}")
-    name = names[short.lower()]
+    return names[short.lower()]
+
+
+def find(short):
+    """The full name of a match whose files are here."""
+    name = full_name(short)
     if not is_here(name):
         raise FileNotFoundError(f"{name} is not here yet. This command gets it: "
                                 f"python get_data.py{' bundesliga' if name in BUNDESLIGA else ''}")

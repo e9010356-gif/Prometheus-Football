@@ -30,9 +30,11 @@ sight            at which times would the list have a large change in it, and wh
 record           the record of a match: every change as facts, and every fact with the chart that proves it. Its form, and
                  the check of it
 evidence         makes this record from the tables of all the others
+words            what a record says about a change, in words
+charts           the evidence in pictures: the four charts of a record, drawn from the record alone
 shuffle          matches in which nothing changes, to count false alarms
 camera           a match as a camera would see it, to find out how much has to be in view
 pitch            the size of the pitch and its markings
 display          a time, the number on a shirt, a place, a metric and the reason for a score as text
-drawing          what the figures in checks/ share; only this one needs the drawing library
+drawing          what the figures share. Only this one and charts need the drawing library
 """

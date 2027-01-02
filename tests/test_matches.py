@@ -28,6 +28,12 @@ def test_a_match_has_a_short_name(empty_folder):
     assert matches.find("2") == matches.find("sample_game_2") == "Sample_Game_2"
 
 
+def test_the_name_of_a_match_needs_no_files(empty_folder):  # report.py only reads the record of a match
+    assert matches.full_name("2") == "Sample_Game_2" and matches.full_name("j03wpy") == "J03WPY"
+    with pytest.raises(ValueError, match="There is no match '7'"):
+        matches.full_name("7")
+
+
 def test_a_match_that_is_not_here_says_how_to_get_it(empty_folder):
     with pytest.raises(FileNotFoundError, match=r"python get_data.py$"):
         matches.find("1")

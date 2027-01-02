@@ -1,6 +1,7 @@
 """Everything the figures share: colours, the pitch, maps of the places, whole-match panels, the score, saving.
 
-The scripts in checks/ draw with it. The engine and main.py never need it: they only measure.
+The scripts in checks/ draw with it, and charts.py takes its colours and its pitch. The engine and main.py never need it:
+they only measure.
 """
 import math
 import os

@@ -89,7 +89,7 @@ def test_when_it_cannot_see_it_says_so(gone, capsys, monkeypatch, tmp_path):
     main.main(NAME)
     lines = capsys.readouterr().out.splitlines()
     begin = next(number for number, line in enumerate(lines) if line.startswith("What changes?"))
-    assert lines[begin + 2:begin + 4] == ["  nothing", ""]
+    assert lines[begin + 2:begin + 4] == ["  nothing", ""] and not any("report.py" in line for line in lines)
     assert table_after("What could it see?", lines, 5)[1:4] == NOTHING
     assert lines[-1].startswith("Done in")
 
@@ -130,6 +130,25 @@ def test_a_whole_team_that_drops_back_at_half_time(capsys, monkeypatch, tmp_path
     lines = capsys.readouterr().out.splitlines()
     assert any(line.endswith("both teams, at half-time, at 0-0: the teams play farther apart") for line in lines)
     assert lines[-1].startswith("Done in")
+
+
+def test_at_half_time_the_first_half_is_enough(capsys, monkeypatch, tmp_path):
+    # A coach has fifteen minutes then. Until Day 39 the program found the change, and then it stopped with an error,
+    # because there was no second half to compare with.
+    match = small_match()
+    first = match._replace(positions=match.positions[match.positions["period"] == 1],
+                           events=match.events[(match.events["period"] == 1) & (match.events["team"] == "home")])
+    monkeypatch.setattr(main, "load", lambda name: first)
+    monkeypatch.chdir(tmp_path)
+    main.main(NAME)
+    lines = capsys.readouterr().out.splitlines()
+    assert [line for line in lines if line.startswith("  1. ") or line.startswith("  2. ")] == [
+        "  1. home, period 1, 25:00 (possible from 24:00 to 25:00), at 0-0: h7 goes 3 m up the pitch"]
+    begin = next(number for number, line in enumerate(lines) if line.startswith("What is different after half-time"))
+    assert [line.split()[-1] for line in lines[begin + 3:begin + 7]] == ["-"] * 4
+    assert ["Passes completed (%)", "100", "-"] in [re.split(r"\s{2,}", line.strip()) for line in lines]
+    assert lines[-1].startswith("Done in")
+    assert f"This command draws the evidence: python report.py {NAME}" in lines
 
 
 @pytest.mark.parametrize("broken, problem", [
@@ -188,8 +207,8 @@ def test_a_change_of_everything_is_one_entry(capsys):
                    capsys) == [
         "  1. home, period 2, 35:00 to 36:00, at 0-1: the team plays in another way",
         "       Width: 47.6 m -> 39.1 m with the ball, 40.6 m -> 31.9 m without the ball; also Hull area, Depth",
-        "       35:00 5 C. Klarer goes from back to front, 32 m",
-        "       36:00 7 goes from middle right to middle left, 22 m",
+        "       5 C. Klarer goes from back to front, 32 m (35:00)",
+        "       7 goes from middle right to middle left, 22 m (36:00)",
         "       at the same time: substitution, home (h12 for h2); goal, home (h12)",
         "       not as usual from 37:00 to 46:00, 12 points: it lasts",
         "       confidence high, known at 40:00"]
