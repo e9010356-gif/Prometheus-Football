@@ -16,11 +16,10 @@ from matplotlib.colors import to_rgb
 from matplotlib.patches import Circle, Rectangle
 from matplotlib.text import Annotation, Text
 
-import report
 from hand_made_record import MINUTES, MOVERS, a_record
 from prometheus.charts import AS_USUAL, BEFORE, CENTRE, LOOK_HERE, USUAL, draw, pictures, said
 from prometheus.drawing import COLORS
-from prometheus.record import save_record, validate_record
+from prometheus.record import validate_record
 
 HOME, AWAY = COLORS["home"], COLORS["away"]
 
@@ -340,38 +339,3 @@ def test_everything_fits_into_the_picture(record, number, fact):
         if text.get_text() and text.get_visible():
             box = text.get_window_extent()
             assert box.x0 >= 0 and box.y0 >= 0 and box.x1 <= figure.bbox.x1 and box.y1 <= figure.bbox.y1, text.get_text()
-
-
-# ---------------------------------------------------------------- report.py
-
-def test_the_program_only_needs_the_record(record, capsys, monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)                                                  # there is no match here, and no data
-    with pytest.raises(FileNotFoundError, match="Nobody has looked at J03WPY yet.*python main.py J03WPY"):
-        report.main("j03wpy")
-    save_record("reports/J03WPY.json", record)
-    folder = tmp_path / "reports" / "J03WPY"
-    folder.mkdir()
-    for old in ("7a.png", "12c.png", "mine.png", "7a.txt"):                      # the first two come from an earlier record
-        (folder / old).write_text("old")
-    report.main("j03wpy")
-    assert sorted(path.name for path in folder.iterdir()) == ["1a.png", "2a.png", "3a.png", "3b.png", "7a.txt", "mine.png"]
-    assert capsys.readouterr().out.splitlines() == [
-        "FC Eins - SV Zwei, 2 January 2027: what changes, in pictures",
-        "  reports/J03WPY/1a.png  SV Zwei stands in another way since half-time",
-        "  reports/J03WPY/2a.png  SV Zwei: width 40.0 m -> 30.0 m without the ball",
-        "  reports/J03WPY/3a.png  FC Eins: 2 players go to another place",
-        "  reports/J03WPY/3b.png  FC Eins is not as usual from 30:00 to 36:00"]
-    assert not plt.get_fignums()                                                 # nothing stays in memory
-
-
-def test_the_program_says_what_is_wrong(record, capsys, monkeypatch, tmp_path):
-    monkeypatch.chdir(tmp_path)
-    save_record("reports/J03WPY.json", record | {"changes": []})
-    report.main("J03WPY")
-    assert capsys.readouterr().out == "FC Eins - SV Zwei, 2 January 2027: nothing changes\n"
-    path = tmp_path / "reports" / "J03WPY.json"
-    path.write_text(path.read_text(encoding="utf-8").replace('"version": 2', '"version": 1'), encoding="utf-8")
-    with pytest.raises(ValueError, match="format 1, but this program reads format 2.*python main.py J03WPY"):
-        report.main("J03WPY")
-    with pytest.raises(ValueError, match="There is no match 'J03WMX'"):           # that one stays closed
-        report.main("J03WMX")

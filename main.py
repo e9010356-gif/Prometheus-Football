@@ -13,9 +13,9 @@ is, list what happens around the game (goals, substitutions, cards), and put
 everything that changes into one list: when, who, from what to what, how sure that
 is, and when a live match has known it, and at which times it could not see a change.
 All of that is saved as one record (reports/), and the list is printed from it.
-report.py draws the evidence, and it only needs this file. Then follow the shape of
-the teams in the seconds after the ball changes hands, and count passes, shots and
-goals.
+report.py makes one page of it, and it only needs this file. Then follow the shape
+of the teams in the seconds after the ball changes hands, and count passes, shots
+and goals.
 """
 import math
 import sys
@@ -368,8 +368,7 @@ def main(name):
           "times\nit would be in it in 9 of 10 matches. At all other times there is no decision:")
     print_sight(record["halves"], record["large_change"])
     print(f"Saved for the report, every change with the evidence for it: reports/{name}.json")
-    if record["changes"]:
-        print(f"This command draws the evidence: python report.py {name}")
+    print(f"This command makes one page of it, with pictures: python report.py {name}")
 
     print("\nWhat is different after half-time: the whole second half against the whole first one, 1 = the edge\n"
           f"(- = less than {ENOUGH} min of play at the same score, no answer):")

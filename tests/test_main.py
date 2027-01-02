@@ -89,7 +89,8 @@ def test_when_it_cannot_see_it_says_so(gone, capsys, monkeypatch, tmp_path):
     main.main(NAME)
     lines = capsys.readouterr().out.splitlines()
     begin = next(number for number, line in enumerate(lines) if line.startswith("What changes?"))
-    assert lines[begin + 2:begin + 4] == ["  nothing", ""] and not any("report.py" in line for line in lines)
+    assert lines[begin + 2:begin + 4] == ["  nothing", ""]
+    assert f"This command makes one page of it, with pictures: python report.py {NAME}" in lines  # it says what nobody could see
     assert table_after("What could it see?", lines, 5)[1:4] == NOTHING
     assert lines[-1].startswith("Done in")
 
@@ -148,7 +149,7 @@ def test_at_half_time_the_first_half_is_enough(capsys, monkeypatch, tmp_path):
     assert [line.split()[-1] for line in lines[begin + 3:begin + 7]] == ["-"] * 4
     assert ["Passes completed (%)", "100", "-"] in [re.split(r"\s{2,}", line.strip()) for line in lines]
     assert lines[-1].startswith("Done in")
-    assert f"This command draws the evidence: python report.py {NAME}" in lines
+    assert f"This command makes one page of it, with pictures: python report.py {NAME}" in lines
 
 
 @pytest.mark.parametrize("broken, problem", [
