@@ -113,11 +113,16 @@ In the sample match all 1,664 events with a position start exactly where the tra
 
 `record.py` knows this form and checks it, whenever a record is written or read: everything is there, every word is one of these words, and every chart proves its fact. So a program that only shows a record needs this one file of the engine. `version` gets a new number when something is added or changes its meaning. A file of an earlier version is refused, and `main.py` writes a new one.
 
-`python report.py J03WPY` draws all facts of a record into `reports/J03WPY/`: `2a.png` is the first fact of the second change, `2b.png` the next one ([what they show](how-it-works.md#the-evidence-in-pictures)).
+`python report.py J03WPY` makes two things of a record:
+
+- all facts as pictures in `reports/J03WPY/`: `2a.png` is the first fact of the second change, `2b.png` the next one ([what they show](how-it-works.md#the-evidence-in-pictures))
+- one page with everything inside, `reports/J03WPY.html` ([what it says](how-it-works.md#one-page-for-a-coach))
+
+A language model (`get_model.py`) tells the match at the top of this page [in plain words](how-it-works.md#in-plain-words). What it has said is in `reports/J03WPY.told.json`: its name (`model`), all that it was `asked`, and the `story`. For every change that is told this has its `number` in the list, the `text`, whether that is `by_model` or ready-made, and all `tries`, each with what was wrong with it (`null` = nothing). When the same model would be asked the same again, this file is used, as long as the checker lets all of it through.
 
 ## The files
 
-`main.py` runs the whole pipeline for one match, `report.py` draws what it has found, and `get_data.py` downloads the open matches. Everything they use is in the engine:
+`main.py` runs the whole pipeline for one match, `report.py` tells what it has found, `get_data.py` downloads the open matches, and `get_model.py` a language model. Everything they use is in the engine:
 
 | `src/prometheus/` | what it does |
 |---|---|
@@ -150,12 +155,18 @@ In the sample match all 1,664 events with a position start exactly where the tra
 | `sight.py` | What could the list not see? From when to when it would have a large change of a team or of a player in it, in every half; at all other times there is no decision |
 | `record.py` | One record of everything that is said about a match, and next to it what proves it: its form, the check whether every chart shows what its fact says, and the file |
 | `evidence.py` | Makes this record from the tables of the engine: every change as facts, every fact with its chart, what is usual, what the metric would be if only the ball had gone somewhere else, and what happens before and after |
-| `words.py` | What a record says about a change, in words: when it was, what has changed. The list of `main.py` and the pictures say the same |
+| `words.py` | What a record says about a change, in words: when it was, what has changed. Once exactly, for the list of `main.py` and the pictures, and once in the words of a football match, for the page |
 | `charts.py` | The evidence in pictures: the four charts of a record, drawn from the record alone |
+| `page.py` | The report: one HTML page, from the record alone |
+| `teller.py` | The same changes told by a language model: which facts it gets, how often it may try, and what is told when it does not get it right |
+| `checker.py` | Is a sentence about a change true? Compares its words, numbers, names and places with the facts |
+| `language_model.py` | Starts a language model on this computer, asks it and stops it again. It does not know anything about football |
 | `shuffle.py` | Matches in which nothing changes, to count false alarms: the same spells with the ball in another order, or whole blocks of minutes of both teams |
 | `camera.py` | A match as a camera would see it that shows only a part of the pitch, or that loses somebody, to find out how much the system has to see |
 | `pitch.py`, `display.py` | The size of the pitch and its markings; a time, a shirt number, a place, a metric and the reason for a score as text |
 | `drawing.py` | What the figures share: colours, the pitch, maps of the places, whole-match panels, what happens around the game, the score of a half minute by minute, what is behind it, and the count that tells whether it lasts. The scripts in `checks/` need it, and `charts.py` takes its colours and its pitch. `main.py` never draws |
+
+The language model is a file in `models/`, and the program that runs it is llama-server of [llama.cpp](https://github.com/ggml-org/llama.cpp). `get_model.py` brings both there, and nothing is installed. The engine starts this program and asks it at an address that only this computer can reach. Any model in the GGUF format can take its place.
 
 | `checks/` | figures and tables for checking the engine by eye |
 |---|---|
@@ -187,6 +198,7 @@ In the sample match all 1,664 events with a position start exactly where the tra
 | `plot_list.py` | Every change of a match in one list, next to the clock of the match; with the name of a match, for example `J03WPY`, for that one. With a number, for example `40`, it also asks how often the list says something about shuffled matches, and how soon a change at half-time is known |
 | `plot_how_small.py` | What if a back line had crept back by 30 cm per minute? A change that was never there is put into a real match, and the list is asked; with the name of a match for that one. With a number, for example `8`, changes of every size are put into every match, as it is and shuffled: how small may a change be, how soon is it known, and is it told only once |
 | `plot_blind.py` | One match in the pictures of worse and worse cameras: what is left of the list, and when does the system say that it cannot see? And a goalkeeper who seems to go back when somebody zooms in. With the name of a match for that one. With a number, for example `4`, data is taken away from every match in every way that a camera can fail: is anything new in the list, and is a known change in it, or a "no decision"? |
+| `check_teller.py` | What does a language model make of the changes? Every answer of every model in `models/`, what the checker says about it, and all sentences that went through, next to the facts |
 | `noise_floor.py` | How much every metric moves in normal play, over all moments and with and without the ball, for each window length |
 | `play_live.py` | Plays the recorded match as if it were live, second by second, and times it |
 
@@ -204,7 +216,7 @@ A faster way has to give the same answers. When the engine was rewritten for thi
 
 ## Checking
 
-`tests/` holds the automatic tests: small hand-made examples whose answers can be worked out on paper, a whole match that is made up, in which `main.py` has to find three changes that everybody knows (`small_match.py`), a record that is made up for the pictures, which are read back to see whether they show what is said (`hand_made_record.py`), one match of Metrica and two of the Bundesliga (skipped when the data is not downloaded). `python -m pytest -n 4 --dist loadfile` runs them side by side, in about half the time. Every script in `checks/` draws or prints a comparison with something that does not know about the rule it checks: the event data, or a second calculation.
+`tests/` holds the automatic tests: small hand-made examples whose answers can be worked out on paper, a whole match that is made up, in which `main.py` has to find three changes that everybody knows (`small_match.py`), a record that is made up for the pictures, which are read back to see whether they show what is said (`hand_made_record.py`), 11,000 wrong sentences that are made out of true ones, for the checker of the language model (`test_checker.py`), one match of Metrica and two of the Bundesliga (skipped when the data is not downloaded). `python -m pytest -n 4 --dist loadfile` runs them side by side, in about half the time. Every script in `checks/` draws or prints a comparison with something that does not know about the rule it checks: the event data, or a second calculation.
 
 `plot_goalkeeper.py`, `plot_possession.py`, `plot_phases.py`, `plot_turnovers.py`, `plot_context.py`, `plot_places.py`, `plot_normal.py`, `plot_deviation.py`, `plot_confidence.py`, `plot_score.py` and `plot_lasting.py` also test the second match when it is in `data/raw/`. `plot_changes.py`, `plot_slow.py`, `plot_ball.py`, `plot_company.py`, `plot_list.py`, `plot_how_small.py` and `plot_blind.py` take any of the open matches.
 

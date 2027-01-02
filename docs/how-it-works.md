@@ -14,7 +14,7 @@ From the positions of all players and the ball, 25 times per second, to numbers 
 - [Does it last](#does-it-last)
 - [When did it change](#when-did-it-change), suddenly or little by little, who goes to another place then, and who goes with him; and what changes [at half-time](#at-half-time)
 - [One list of all changes](#one-list-of-all-changes), [how small a change it finds](#how-small-a-change-does-it-find), and [what it could not see](#what-could-it-not-see)
-- [One record for the report](#one-record-for-the-report): every change with the chart that proves it, and with what speaks against it; and [these charts in pictures](#the-evidence-in-pictures)
+- [One record for the report](#one-record-for-the-report): every change with the chart that proves it, and with what speaks against it; [these charts in pictures](#the-evidence-in-pictures), [one page for a coach](#one-page-for-a-coach), and the match [in plain words](#in-plain-words)
 - [From match to match](#from-match-to-match)
 - [How sure is it](#how-sure-is-it)
 
@@ -384,7 +384,7 @@ Before this test it was much worse. When somebody had zoomed in during a match, 
 
 ## One record for the report
 
-The list is only words. A coach wants to see it, and an analyst wants the numbers. So `main.py` also saves everything about the changes in one file, `reports/<match>.json`. The report, and later the app, a language model and the screen next to the pitch, will read this file and nothing else. So nobody can say anything that the system has not found, and nobody has to choose a picture for it.
+The list is only words. A coach wants to see it, and an analyst wants the numbers. So `main.py` also saves everything about the changes in one file, `reports/<match>.json`. The report and the language model read this file and nothing else, and so will the app and the screen next to the pitch. So nobody can say anything that the system has not found, and nobody has to choose a picture for it.
 
 **A change is a list of facts. A fact can be said in one sentence, and it brings the chart that proves it:**
 
@@ -422,6 +422,40 @@ How the file is built is written down in [code.md](code.md#the-record-of-a-match
 *A team is not as usual, again and again. One column is one answer about the last five minutes. So many of them are blue as the change has points, and nine are enough to say that it lasts. Pale = not as usual either, but that was soon over, or nobody had played since the last answer.*
 
 Does a picture really show what is written above it? Nobody can look at every picture. So the tests read them back: the average of the dots has to be the line, an arrow has to be as long as it is said, and the coloured columns have to be as many as the points.
+
+### One page for a coach
+
+The same command puts all of it on one page, `reports/J03WPY.html`. It is a single file with the pictures inside. So it opens in every browser, also on a phone and without the internet, and it can be sent to somebody as it is. It answers four questions, in the order in which they are asked:
+
+| question | answer |
+|---|---|
+| When does something change? | The match as a pitch. The clock runs from the left to the right, and half-time is the halfway line. Every change is a flag, of the home team above, of the away team below. A white flag has medium confidence, and a line at its foot says when the change may have been. Hatched: nobody could have seen one there |
+| What is it? | One sentence for every flag |
+| How do you know? | Behind every flag its pictures, how sure it is, and what happened before it and after it |
+| What did you miss? | From when to when a large change would have been seen, and how often the list is wrong |
+
+![The upper part of the page: the match as a pitch with six flags, and the same in plain words](images/day40_report.png)
+*Düsseldorf – Nürnberg 0–1. Everybody who knows a football pitch can read this clock. The two long lines belong to changes that nobody can date exactly.*
+
+Whoever reads this page has never seen the data. So it does not say "period 2, 17:00: 8 M. Karbownik goes from back left to middle, 18 m", but "62' Karbownik (8) goes from the left of the defence into midfield". The minutes are those of the match, the distances are whole meters, and a metric is told by what the team does: it "plays narrower". The exact numbers stand in the pictures.
+
+### In plain words
+
+A list is not a story. So at the top of the page a language model tells the match, clearly set apart from the evidence. It is a small one that runs on this computer (`python get_model.py` brings it). It costs nothing and needs no internet, and nothing is sent to anybody. Without it the page is the same, only without these sentences.
+
+Language models write well, but they also make things up. So this one decides nothing, and nobody simply believes it:
+
+- **It gets facts, and no data.** One change at a time, for example: *Team: Fortuna Düsseldorf. When: in the 62nd minute. Score: Fortuna Düsseldorf is 0–1 behind. What changes: Karbownik goes from the left of the defence into midfield. At the same time: Fortuna Düsseldorf makes three substitutions.* All of that is true already, and the model only says it in other words. It tells five changes at most, those with high confidence first.
+- **A program reads every sentence.** The model may use the words of the facts, some 160 that claim nothing on their own, and a few more for what really happens: "drops" only for somebody who goes back, "compact" only for a team that becomes smaller. "Because", "tired" and "clever" are not among them, so it cannot even say why. Some ordinary words claim something together, like "takes the lead" or "plays for time", and these are known, too. Every number has to stand for the same thing as in the facts, every place has to belong to the right player, and what was before and what is now must not change their places. And everybody has to understand a number: "17 m from the centre" is not enough, because a pitch has a centre, too.
+- **When something is wrong, it gets another try**, four in all. After that the facts are told in ready-made words, and the page says so.
+
+Does this checker do its job? Nobody can try all sentences that a model may write. But most mistakes are of a few kinds: two numbers, two places, two players or two teams change their places, it is another minute, "34 m wide" becomes "34 m narrower", or something is added, such as "it wants to protect the lead". 11,000 such sentences were made out of true ones, for every metric and for every way that a player can go, and none of them gets through. It also throws some away that are right. That costs another try, and nothing else.
+
+And what does a real model make of it? Qwen3.5 4B, which `get_model.py` brings, told all 28 changes of the seven matches in its own words, each at the first try, and 56 of 60 made-up changes of a team, which cover every metric. All of these sentences were read next to the facts, and every one is true. A smaller one, Gemma 4 E2B, is more than twice as fast, but it makes more mistakes on the way: once it wrote "with the ball" instead of "without the ball", and twice that the team changes its formation, although only three players had moved. None of that got through.
+
+The first answers of these two also showed what was still missing. "They play narrower, with the ball 45 m wide before" has the right numbers, and yet it sounds as if the ball was 45 m wide. And "they make changes" means substitutions in football, also when only two players have swapped their places. Now the program knows both, and the facts are written so that a model can nearly copy them.
+
+`python checks/check_teller.py` shows every answer of a model, and what the program says about it. At the end come all sentences that went through, next to the facts. Somebody has to read those, because no program can hear whether a sentence sounds right.
 
 ## From match to match
 
