@@ -30,9 +30,12 @@ ANOTHER = 4.5  # meters on average: from here on it is mostly another formation
 
 
 def whole_match(normals, team, phase="without"):
-    """The ten places of a team in a whole match, from the normals of its halves. The longer half counts more."""
+    """The ten places of a team in a whole match, from the normals of its halves. The longer half counts more.
+
+    A half in which all ten were hardly ever in view does not know its places. Then the other one speaks for both.
+    """
     halves = [normal for (whose, what, _), normal in normals.items()
-              if (whose, what) == (team, phase) and normal.places is not None and normal.seconds]
+              if (whose, what) == (team, phase) and normal.places is not None and normal.places["ahead"].notna().any()]
     seconds = sum(normal.seconds for normal in halves)
     return sum((normal.places[FROM_CENTRE] * (normal.seconds / seconds) for normal in halves),
                pd.DataFrame(0.0, index=halves[0].places.index if halves else [], columns=FROM_CENTRE))

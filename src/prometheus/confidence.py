@@ -115,7 +115,7 @@ def filled_in(match, rounding, straight=STRAIGHT):
     x, y = (match[side].to_numpy() / unit for side, unit in zip("xy", rounding))
     player, names = pd.factorize(match["player_id"])
     for half in np.unique(period):
-        clock = match[ball & (period == half)]
+        clock = match[ball & (period == half)].sort_values("frame")
         if len(clock) < 2:
             continue  # one frame is no path
         steps, rows = frames_in(clock, straight / 60), np.flatnonzero(~ball & (period == half))

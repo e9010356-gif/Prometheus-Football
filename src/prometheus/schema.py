@@ -8,6 +8,8 @@ reads this table, so it does not care where the data came from.
 What happens with the ball (passes, shots, duels) comes in a second table with
 one row per event; its format is further down (EVENT_COLUMNS, EVENT_TYPES).
 
+The rows are in time order, like a live stream.
+
 Coordinates: meters, origin (0, 0) = centre spot, x to the right
 (-52.5 .. 52.5), y up (-34 .. 34). Adapters keep the real sides of the
 pitch; analysis code calls normalize_direction() so that one chosen team
@@ -38,6 +40,10 @@ def validate(df):
     player, names = pd.factorize(df["player_id"])
     if (np.diff(np.sort(df["frame"].to_numpy() * len(names) + player)) == 0).any():
         raise ValueError("the same object appears twice in one frame")
+
+    # How long is a frame, and how fast is the ball? Whoever asks that looks from one row to the next.
+    if (np.diff(df["frame"]) < 0).any():
+        raise ValueError("rows must be in time order, like a live stream")
 
     # A visible object must have a position. The other way round is allowed:
     # a hidden object may carry an estimated position (low confidence).

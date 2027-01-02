@@ -7,6 +7,7 @@ import main
 from hand_made import NAMES, SPOTS, a_normal, a_table, players
 from prometheus.earlier import earlier_matches, whole_match
 from prometheus.normal_profile import learn, save_normals
+from prometheus.places import ENOUGH
 
 CLUB, FIRST, SECOND, THIRD = "Fortuna Düsseldorf", "J03WOH", "J03WOY", "J03WPY"
 DEEPER = SPOTS + np.array([(0, 0)] * 4 + [(-8, 0)] * 4 + [(0, 0)] * 2)  # the midfield 8 m nearer to the back line
@@ -28,6 +29,15 @@ def test_both_halves_count_for_as_long_as_they_are():
     places = whole_match(a_match((SPOTS, DEEPER), seconds=(300, 900)), "home")
     assert (places["ahead"] - SPOTS[:, 0]).tolist() == pytest.approx([0] * 4 + [-6] * 4 + [0] * 2)
     assert places["left"].tolist() == pytest.approx(SPOTS[:, 1].tolist())
+
+
+def test_a_half_that_does_not_know_its_places_does_not_count():
+    normals = a_match((SPOTS, DEEPER), seconds=(600, 900))
+    hardly_seen = learn(a_table([(900, 40)]), players(ENOUGH - 1, DEEPER))  # all ten were in view for 29 seconds
+    places = whole_match(normals | {("home", "without", 2): hardly_seen}, "home")
+    assert places["ahead"].tolist() == pytest.approx(SPOTS[:, 0].tolist())
+    never = {key: hardly_seen for key in normals}
+    assert whole_match(never, "home").empty
 
 
 def test_the_matches_before_this_one_in_time_order(tmp_path):

@@ -111,10 +111,11 @@ def test_a_match_that_has_just_begun():
     assert gaps(a_match(drawn(shaking(10), 0, 60)[:11])) == [1.0] * 11
 
 
-def test_the_order_and_the_names_of_the_rows_do_not_matter():
+@pytest.mark.parametrize("order", range(8))
+def test_the_order_and_the_names_of_the_rows_do_not_matter(order):
     match = a_match(drawn(shaking(10), 30, 55), shaking(10, seed=2))
     match["player_id"] = match["player_id"].astype("category")
-    mixed = match.sample(frac=1, random_state=3)
+    mixed = match.sample(frac=1, random_state=order)
     pd.testing.assert_series_equal(filled_in(mixed, ROUNDING).sort_index(), filled_in(match, ROUNDING))
 
 

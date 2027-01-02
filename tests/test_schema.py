@@ -24,6 +24,13 @@ def test_the_same_player_twice_in_a_frame_is_refused(tiny_match, other):
         validate(tiny_match)
 
 
+def test_rows_that_are_not_in_time_order_are_refused(tiny_match):
+    within_a_frame = tiny_match.sort_values("player_id").sort_values("frame", kind="stable")  # that does not matter
+    assert validate(within_a_frame)
+    with pytest.raises(ValueError, match="time order"):
+        validate(tiny_match.sort_values("player_id", ignore_index=True))
+
+
 def test_a_missing_column_is_refused(tiny_match):
     with pytest.raises(ValueError, match="columns"):
         validate(tiny_match.drop(columns="confidence"))
