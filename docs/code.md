@@ -85,7 +85,7 @@ In the sample match all 1,664 events with a position start exactly where the tra
 | `false_alarms` | in 1 of so many matches in which nothing changes there is something in the list anyway (`any`), or something with `high` confidence |
 | `events` | goals, cards, substitutions, long stoppages and half-time, with the score after them |
 | `changes` | the list (next table) |
-| `as_usual` | for each team and phase one answer per minute: the `score` (1 = the edge), `what` is farthest from its normal, its value `now` and the `normal` one, how sure that is, or why there is no decision. This is the chart `score` |
+| `as_usual` | for each team and phase one answer per minute: the `score` (above 1 = not as usual, and no rounding takes it to the other side), `what` is farthest from its normal, its value `now` and the `normal` one, how sure that is, or why there is no decision. `age`: how many seconds ago the newest play behind it was. This is the chart `score` |
 
 **A change** has:
 
@@ -108,13 +108,15 @@ In the sample match all 1,664 events with a position start exactly where the tra
 | `metric` | `metric`, its `name` and `unit`. It leaves its level at minute `begin` and is at the new one at `end`, `suddenly` or `little by little` (`pace`; empty = nobody can tell), and stays there `until` another change, or until the end. In each phase: what it `was`, what it is `now`, how far these two may be apart when nothing changes (`usual`), what it would be if only the ball had gone somewhere else (`expected`), and how far the `ball` is from the own goal line before and after. `also`: metrics that change at the same time | `over_time`: for every minute of the half the average (`values`) and the seconds of `play` behind it, the average of the half `before` and for how much play it counts, and what is `normal`: the level, and how far an average of five minutes may be from it. `behind`: the minutes that count for this fact |
 | `players` | `moves`, one for each player: when, and `until` when; where he `was` and is `now`, as meters ahead of the centre of the team and to the left of it, and in words (`from`, `to`, `words`); how far that is (`meters`), and how far it may be when he has not moved (`usual`) | `on_the_pitch`: the same for the ten `players` who are there before it and after it. Those who go somewhere else are marked (`goes`) |
 | `places` | how far the ten places have `moved` on average since half-time, and how far they may (`usual`) | `ten_places`: where they were and are, and who stands there most |
-| `count` | from its first answer "not as usual" (`begin`) to its last one (`end`), how many there are (`points`), and how many are `needed` to say that it `lasts`. In each phase the answer that describes them best | `score`: the answers of this team in `as_usual` |
+| `count` | from its first answer "not as usual" (`begin`) to its last one (`end`), how many there are (`points`), and how many are `needed` to say that it `lasts`. In each phase the answer that describes them best | `score`: the answers of this team in `as_usual`. Exactly so many of them count as there are points: when nobody has played since the last one, an answer does not count again |
 
-`record.py` knows this form and checks it, whenever a record is written or read: everything is there, every word is one of these words, and every chart proves its fact. So a program that only shows a record needs this one file of the engine. `version` gets a new number when something is added or changes its meaning.
+`record.py` knows this form and checks it, whenever a record is written or read: everything is there, every word is one of these words, and every chart proves its fact. So a program that only shows a record needs this one file of the engine. `version` gets a new number when something is added or changes its meaning. A file of an earlier version is refused, and `main.py` writes a new one.
+
+`python report.py J03WPY` draws all facts of a record into `reports/J03WPY/`: `2a.png` is the first fact of the second change, `2b.png` the next one ([what they show](how-it-works.md#the-evidence-in-pictures)).
 
 ## The files
 
-`main.py` runs the whole pipeline for one match, and `get_data.py` downloads the open matches. Everything they use is in the engine:
+`main.py` runs the whole pipeline for one match, `report.py` draws what it has found, and `get_data.py` downloads the open matches. Everything they use is in the engine:
 
 | `src/prometheus/` | what it does |
 |---|---|
@@ -147,10 +149,12 @@ In the sample match all 1,664 events with a position start exactly where the tra
 | `sight.py` | What could the list not see? From when to when it would have a large change of a team or of a player in it, in every half; at all other times there is no decision |
 | `record.py` | One record of everything that is said about a match, and next to it what proves it: its form, the check whether every chart shows what its fact says, and the file |
 | `evidence.py` | Makes this record from the tables of the engine: every change as facts, every fact with its chart, what is usual, what the metric would be if only the ball had gone somewhere else, and what happens before and after |
+| `words.py` | What a record says about a change, in words: when it was, what has changed. The list of `main.py` and the pictures say the same |
+| `charts.py` | The evidence in pictures: the four charts of a record, drawn from the record alone |
 | `shuffle.py` | Matches in which nothing changes, to count false alarms: the same spells with the ball in another order, or whole blocks of minutes of both teams |
 | `camera.py` | A match as a camera would see it that shows only a part of the pitch, or that loses somebody, to find out how much the system has to see |
 | `pitch.py`, `display.py` | The size of the pitch and its markings; a time, a shirt number, a place, a metric and the reason for a score as text |
-| `drawing.py` | What the figures share: colours, the pitch, maps of the places, whole-match panels, what happens around the game, the score of a half minute by minute, what is behind it, and the count that tells whether it lasts. Only the scripts in `checks/` need it |
+| `drawing.py` | What the figures share: colours, the pitch, maps of the places, whole-match panels, what happens around the game, the score of a half minute by minute, what is behind it, and the count that tells whether it lasts. The scripts in `checks/` need it, and `charts.py` takes its colours and its pitch. `main.py` never draws |
 
 | `checks/` | figures and tables for checking the engine by eye |
 |---|---|
@@ -199,7 +203,7 @@ A faster way has to give the same answers. When the engine was rewritten for thi
 
 ## Checking
 
-`tests/` holds the automatic tests: small hand-made examples whose answers can be worked out on paper, a whole match that is made up, in which `main.py` has to find three changes that everybody knows (`small_match.py`), one match of Metrica and two of the Bundesliga (skipped when the data is not downloaded). `python -m pytest -n 4 --dist loadfile` runs them side by side, in about half the time. Every script in `checks/` draws or prints a comparison with something that does not know about the rule it checks: the event data, or a second calculation.
+`tests/` holds the automatic tests: small hand-made examples whose answers can be worked out on paper, a whole match that is made up, in which `main.py` has to find three changes that everybody knows (`small_match.py`), a record that is made up for the pictures, which are read back to see whether they show what is said (`hand_made_record.py`), one match of Metrica and two of the Bundesliga (skipped when the data is not downloaded). `python -m pytest -n 4 --dist loadfile` runs them side by side, in about half the time. Every script in `checks/` draws or prints a comparison with something that does not know about the rule it checks: the event data, or a second calculation.
 
 `plot_goalkeeper.py`, `plot_possession.py`, `plot_phases.py`, `plot_turnovers.py`, `plot_context.py`, `plot_places.py`, `plot_normal.py`, `plot_deviation.py`, `plot_confidence.py`, `plot_score.py` and `plot_lasting.py` also test the second match when it is in `data/raw/`. `plot_changes.py`, `plot_slow.py`, `plot_ball.py`, `plot_company.py`, `plot_list.py`, `plot_how_small.py` and `plot_blind.py` take any of the open matches.
 

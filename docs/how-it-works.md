@@ -14,7 +14,7 @@ From the positions of all players and the ball, 25 times per second, to numbers 
 - [Does it last](#does-it-last)
 - [When did it change](#when-did-it-change), suddenly or little by little, who goes to another place then, and who goes with him; and what changes [at half-time](#at-half-time)
 - [One list of all changes](#one-list-of-all-changes), [how small a change it finds](#how-small-a-change-does-it-find), and [what it could not see](#what-could-it-not-see)
-- [One record for the report](#one-record-for-the-report): every change with the chart that proves it, and with what speaks against it
+- [One record for the report](#one-record-for-the-report): every change with the chart that proves it, and with what speaks against it; and [these charts in pictures](#the-evidence-in-pictures)
 - [From match to match](#from-match-to-match)
 - [How sure is it](#how-sure-is-it)
 
@@ -404,6 +404,24 @@ The first fact says what has changed, so its chart is the first one to show. Who
 - **What nobody could see** is there as well, and how often the list is wrong.
 
 How the file is built is written down in [code.md](code.md#the-record-of-a-match).
+
+### The evidence in pictures
+
+`python report.py J03WPY` draws every fact of a record. It needs this file and nothing else, no match and no data. Picture `1a` shows what the first change in the list is, `1b` says more about it. At the top stands what is said, and when that was. Whoever looks at it during a match has little time, so one rule holds in all four kinds of pictures: **grey is how far it goes up and down when nothing changes, and a colour is what there is.** One only has to see whether the colour leaves the grey.
+
+![The width of Nürnberg in every minute of the second half, before the change and after it](images/day39_width.png)
+*A metric has left its level. One dot is one minute, and the large one on the left is the whole first half, which counts for four minutes of play. Dashed = how wide Nürnberg would be if only the ball had moved. On top is what else happened in these minutes, and when the change may have been.*
+
+![Hansa Rostock before half-time and after it: number 34 leaves the back line](images/day39_players.png)
+*Somebody goes to another place. The arrow begins at the old place of a player. If he had not moved, he would still be somewhere in the grey. Rostock had five men at the back, and after half-time there are four, with number 34 in front of them.*
+
+![The ten places of Hansa Rostock in both halves, with the ball and without it](images/day39_places.png)
+*The same team, asked in another way: the ten places, whoever stands there. Every line begins where the same place was in the first half.*
+
+![How unusual Nürnberg is in every minute of the second half](images/day39_count.png)
+*A team is not as usual, again and again. One column is one answer about the last five minutes. So many of them are blue as the change has points, and nine are enough to say that it lasts. Pale = not as usual either, but that was soon over, or nobody had played since the last answer.*
+
+Does a picture really show what is written above it? Nobody can look at every picture. So the tests read them back: the average of the dots has to be the line, an arrow has to be as long as it is said, and the coloured columns have to be as many as the points.
 
 ## From match to match
 
