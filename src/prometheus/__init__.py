@@ -30,11 +30,21 @@ sight            at which times would the list have a large change in it, and wh
 record           the record of a match: every change as facts, and every fact with the chart that proves it. Its form, and
                  the check of it
 evidence         makes this record from the tables of all the others
-words            what a record says about a change, in words
+words            what a record says about a change, in words: exactly, and as people who love football say it
 charts           the evidence in pictures: the four charts of a record, drawn from the record alone
+page             the report: one page with the match as a pitch, every change in words, and the evidence
+teller           the same changes told by a language model: what it gets, and how often it may try
+checker          is a sentence of this model true? It compares every word and number with what was found
+language_model   starts a language model on this computer, asks it and stops it again
 shuffle          matches in which nothing changes, to count false alarms
 camera           a match as a camera would see it, to find out how much has to be in view
 pitch            the size of the pitch and its markings
 display          a time, the number on a shirt, a place, a metric and the reason for a score as text
 drawing          what the figures share. Only this one and charts need the drawing library
 """
+from pathlib import Path
+
+HERE, EXPECTED = Path(__file__).resolve().parent, Path("src/prometheus").resolve()
+if EXPECTED.is_dir() and EXPECTED != HERE:  # there are two copies of the project, and everything else would be hard to understand
+    raise ImportError(f"Python uses the engine of another folder: {HERE}\nThe one that belongs here is {EXPECTED}. "
+                      "This command sets it right: python -m pip install --no-deps -e .")

@@ -174,13 +174,17 @@ Done in V0: reading, sorting, measuring, comparing, the normal profile of each h
 
 ## Quick start
 
-Python 3.10+.
+For a computer that does not have the project yet. It needs Python 3.10 or later.
 
 ```bash
 git clone https://github.com/e9010356-gif/Prometheus-Football.git
 cd Prometheus-Football
 python -m venv .venv
-# Windows: .venv\Scripts\Activate.ps1    macOS/Linux: source .venv/bin/activate
+```
+
+Now switch this environment on: `.venv\Scripts\Activate.ps1` on Windows, `source .venv/bin/activate` on macOS and Linux. Then `(.venv)` stands at the beginning of the line, and everything else goes into this folder only:
+
+```bash
 pip install -e ".[dev]"   # the engine, its libraries and pytest
 
 python get_data.py              # two open matches of Metrica Sports, 130 MB
@@ -192,7 +196,7 @@ python -m pytest                # automatic tests
 python checks/plot_list.py      # figures, for example the list of all changes
 ```
 
-Without the language model everything works as well. Then the page has the same facts and pictures, and only the story at the top is missing.
+Without the language model everything works as well. Then the page has the same facts and pictures, and only the story at the top is missing. `python report.py --no-llm` makes this page also when the model is there.
 
 There are also five open matches of Fortuna Düsseldorf in the second Bundesliga. The files are large, but each match is packed into one of about 3 MB, and only that one is needed afterwards:
 
