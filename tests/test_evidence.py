@@ -15,7 +15,7 @@ from prometheus.evidence import (Players, as_usual, count_fact, follows_the_ball
                                  plain, spot, unseen_since, what_happens)
 from prometheus.lasting import PHASES
 from prometheus.normal_profile import MINUTE_NOISE, PLACE_FLOOR, PLACE_LIMIT, RANGE, learn
-from prometheus.record import two_levels
+from prometheus.record import shows, two_levels
 
 
 def test_numbers_as_they_are_said():
@@ -240,6 +240,37 @@ def test_everybody_is_on_the_chart_before_and_after():
     assert chart["h9"]["now"] is None and chart["h14"]["was"] is None and chart["h14"]["now"]["with"] == [21.0, 8.0]
     assert not chart["h2"]["goes"] and chart["h2"]["was"] == chart["h2"]["now"] == {"with": [-12.0, -5.0],
                                                                                     "without": [-12.0, -5.0]}
+
+
+LATE = [name if name != "h9" else "h14" for name in NAMES]  # h14 has come on for h9
+
+
+@pytest.mark.parametrize("halves, comes_on, goes_off", [
+    # h1 goes up front at 20:00 and h2 to the left at 22:00. In between h14 has come on, and he goes back at 24:00
+    ([[(1200, 1.0), (60, 1.0, there(("h1", 17, 5))), (60, 1.0, there(("h1", 17, 5)), LATE),
+       (120, 1.0, there(("h1", 17, 5), ("h2", -12, 20)), LATE),
+       (1260, 1.0, there(("h1", 17, 5), ("h2", -12, 20), ("h9", -5, -30)), LATE)]], "h14", None),
+    # He comes on at half-time and goes back at 3:00, and h1 goes up front at 1:00. What was before is the first half
+    ([[(1500, 1.0)], [(60, 1.0, SPOTS, LATE), (120, 1.0, there(("h1", 17, 5)), LATE),
+                      (1320, 1.0, there(("h1", 17, 5), ("h9", -5, -30)), LATE)]], "h14", None),
+    # h9 is hurt. He goes to the left at 20:00 and off at 24:00, and in that minute h1 goes up front. h2 has gone at 22:00
+    ([[(1200, 1.0), (120, 1.0, there(("h9", -20, 38))), (120, 1.0, there(("h9", -20, 38), ("h2", -12, 20))),
+       (1260, 1.0, there(("h1", 17, 5), ("h2", -12, 20)), LATE)]], None, "h9")])
+def test_whoever_goes_somewhere_else_is_on_the_chart_before_and_after(halves, comes_on, goes_off):
+    players, entries = a_change(*halves)
+    moves = [one for entry in entries for one in entry.moves]
+    period, minutes = entries[-1].period, [one["minute"] for one in moves]
+    fact = players.fact(Entry("home", period, minutes[0], minutes[0], minutes[-1], 30.0, moves))
+    chart = {one["player"]: one for one in fact["chart"]["players"]}
+    assert (comes_on or goes_off) in {one["player"] for one in fact["moves"]}
+    for one in fact["moves"]:                                      # the chart has to prove what is said about him
+        row = chart[one["player"]]
+        assert row["goes"] and (row["was"][one["phase"]], row["now"][one["phase"]]) == (one["was"], one["now"])
+    assert shows(fact, {}, [])
+    # Only then there are eleven. Who has nothing to do with it is there once, before or after.
+    assert sum(one["was"] is not None for one in chart.values()) == (11 if comes_on else 10)
+    assert sum(one["now"] is not None for one in chart.values()) == (11 if goes_off else 10)
+    assert chart["h9" if comes_on else "h14"]["now" if comes_on else "was"] is None
 
 
 def test_the_ten_are_those_who_play_most_around_the_change():

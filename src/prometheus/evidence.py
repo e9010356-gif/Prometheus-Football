@@ -181,7 +181,7 @@ class Players:
     def ten(self, period, begin, end, movers, latest):
         """The ten players who are there most in the latest AROUND minutes between two others, or in the first ones.
 
-        Only minutes in which somebody is in view count. The movers are among the ten in any case.
+        Only minutes in which somebody is in view count. A mover who plays in some of them is among the ten in any case.
         """
         play = {player: one[1][begin:end, ::2].sum(axis=1) for player, one in self.series.get(period, {}).items()}
         known = np.flatnonzero(sum(play.values())) if play else np.array([], dtype=int)
@@ -193,11 +193,13 @@ class Players:
         """The chart of players who go to another place: where the team stands before that, and after it.
 
         at: {player: the minute in which he goes}. Everybody has a place with the ball and one without it (spot), or None:
-        he was not on the pitch
+        he was not on the pitch. But whoever goes to another place has both, before and after, and so there may be eleven:
+        he has come on after the first of them went, or has gone off before the last one did
         """
         first, last, players = min(at.values()), max(at.values()), []
         there = {"was": self.ten(period, 0, first, at, True) if first >= SHORTEST else self.ten(period - 1, 0, None, at, True),
                  "now": self.ten(period, last, None, at, False)}
+        there = {name: [*dict.fromkeys([*ten, *at])] for name, ten in there.items()}
         for player in dict.fromkeys(there["was"] + there["now"]):
             row = {"player": called(player), "goes": player in at}
             for name, otherwise in (("was", first), ("now", last)):
