@@ -15,6 +15,7 @@ It takes two files, and get_model.py brings both into the folder models/:
   LanguageModel  starts the program, asks the model, and stops it again:
                      with LanguageModel(*find_model()) as model: model.ask(...)
 """
+import http.client
 import json
 import socket
 import subprocess
@@ -118,8 +119,11 @@ class LanguageModel:
         request = urllib.request.Request(f"{self.address}/v1/chat/completions", headers={"Content-Type": "application/json"},
                                          data=json.dumps({"messages": messages, "max_tokens": ANSWER, "temperature": freedom,
                                                           "seed": seed, "cache_prompt": True}).encode())
-        with urllib.request.urlopen(request, timeout=LONGEST) as answer:
-            return json.load(answer)["choices"][0]["message"]["content"].strip()
+        try:
+            with urllib.request.urlopen(request, timeout=LONGEST) as answer:
+                return json.load(answer)["choices"][0]["message"]["content"].strip()
+        except http.client.HTTPException as problem:
+            raise RuntimeError("the program of the language model broke off in the middle of an answer") from problem
 
     def close(self):
         """Stop the program."""

@@ -117,6 +117,21 @@ def test_the_same_question_is_not_asked_twice(record, model, monkeypatch):
         assert len(model.asked) > asked
 
 
+def test_the_page_can_also_go_without_the_model(record, model, capsys):
+    def page(*words):
+        report.main(*report.wishes(words))
+        return Path("reports/J03WPY.html").read_text(encoding="utf-8")
+    told, asked = page("J03WPY"), len(model.asked)
+    for words in (("J03WPY", "--no-llm"), ("--no-llm", "J03WPY")):
+        assert "In plain words" in told and "In plain words" not in page(*words)
+        assert "Zwei plays narrower: 40 m wide before" in page(*words)            # the list is always there
+    assert page("J03WPY") == told and len(model.asked) == asked                   # what it has told is not forgotten
+    assert report.wishes([]) == ("1", True)
+    with pytest.raises(SystemExit):                                               # not the page with the model, without a word
+        report.wishes(["J03WPY", "--no-lm"])
+    assert "--no-lm" in capsys.readouterr().err
+
+
 def test_what_was_told_before_is_read_again(record, model):
     # A later version of the checker may find a mistake that an earlier one has let through.
     report.main("J03WPY")

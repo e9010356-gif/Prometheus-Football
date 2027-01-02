@@ -118,7 +118,7 @@ In the sample match all 1,664 events with a position start exactly where the tra
 - all facts as pictures in `reports/J03WPY/`: `2a.png` is the first fact of the second change, `2b.png` the next one ([what they show](how-it-works.md#the-evidence-in-pictures))
 - one page with everything inside, `reports/J03WPY.html` ([what it says](how-it-works.md#one-page-for-a-coach))
 
-A language model (`get_model.py`) tells the match at the top of this page [in plain words](how-it-works.md#in-plain-words). What it has said is in `reports/J03WPY.told.json`: its name (`model`), all that it was `asked`, and the `story`. For every change that is told this has its `number` in the list, the `text`, whether that is `by_model` or ready-made, and all `tries`, each with what was wrong with it (`null` = nothing). When the same model would be asked the same again, this file is used, as long as the checker lets all of it through.
+A language model (`get_model.py`) tells the match at the top of this page [in plain words](how-it-works.md#in-plain-words). What it has said is in `reports/J03WPY.told.json`: its name (`model`), all that it was `asked`, and the `story`. For every change that is told this has its `number` in the list, the `text`, whether that is `by_model` or ready-made, and all `tries`, each with what was wrong with it (`null` = nothing). When the same model would be asked the same again, this file is used, as long as the checker lets all of it through. `python report.py J03WPY --no-llm` makes the page without the model. The list on the page does not need one, its sentences are ready-made (`PLAIN` in `words.py`).
 
 ## The files
 

@@ -1,17 +1,20 @@
 """The report of a match: one page that tells what changes, with the evidence in pictures (Day 39 and 40).
 
-    python main.py J03WPY      finds what changes, and saves it: reports/J03WPY.json
-    python report.py J03WPY    tells it: reports/J03WPY.html
+    python main.py J03WPY               finds what changes, and saves it: reports/J03WPY.json
+    python report.py J03WPY             tells it: reports/J03WPY.html
+    python report.py J03WPY --no-llm    the same page without the language model
 
 The page opens in every browser, and all pictures are inside. So this one file can be sent to anybody. The pictures are also
 saved on their own, reports/J03WPY/1a.png and so on. The number is that of the change in the list of main.py. Its picture "a"
 shows what has changed, the others say more about it.
 
 At the top of the page a language model tells the match in plain words (get_model.py brings it). What it has told, and what it
-got wrong, is in reports/J03WPY.told.json, so the same question is not asked twice.
+got wrong, is in reports/J03WPY.told.json, so the same question is not asked twice. The list below it is always in ready-made
+words (PLAIN in src/prometheus/words.py).
 
 All of it comes from the saved record alone: the match itself is not needed any more.
 """
+import argparse
 import json
 import os
 import re
@@ -62,7 +65,7 @@ def tell_it(record, path):
     return story, model
 
 
-def main(short):
+def main(short, with_model=True):
     """Draw every picture of a match, and write its page. short: its name, as for main.py
 
     The pictures of an earlier record go away. They may show what is not said any more.
@@ -89,7 +92,7 @@ def main(short):
         print(f"  {path}  {title.replace('→', '->')}", flush=True)
         with open(path, "rb") as file:
             drawn.append((int(picture[:-1]), file.read(), ". ".join([title, *more, *when])))
-    story, model = tell_it(record, f"{folder}.told.json")
+    story, model = tell_it(record, f"{folder}.told.json") if with_model else ([], "")
     for one in story:
         print(f"  {one.number}: {one.text}{'' if one.by_model else '  (ready-made words)'}")
     with open(f"{folder}.html", "w", encoding="utf-8") as file:
@@ -97,8 +100,17 @@ def main(short):
     print(f"The report, one page with everything inside: {folder}.html")
 
 
+def wishes(words):
+    """What stands behind the command: (the match, with the language model?). It stops at a word that it does not know."""
+    command = argparse.ArgumentParser(description="One page that tells what changes in a match, with the evidence in pictures.")
+    command.add_argument("match", nargs="?", default="1", help="its name, as for main.py")
+    command.add_argument("--no-llm", action="store_true", help="make the page without the language model")
+    read = command.parse_args(words)
+    return read.match, not read.no_llm
+
+
 if __name__ == "__main__":
     try:
-        main(sys.argv[1] if len(sys.argv) > 1 else "1")
+        main(*wishes(sys.argv[1:]))
     except (ValueError, FileNotFoundError) as problem:
         sys.exit(str(problem))

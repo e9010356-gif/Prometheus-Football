@@ -35,6 +35,11 @@ def test_it_also_stops_when_something_goes_wrong():
     assert model.running.poll() is not None
 
 
+def test_an_answer_that_breaks_off():
+    with LanguageModel(FAKE, "falls asleep.gguf") as model, pytest.raises((RuntimeError, OSError)):  # report.py knows both
+        model.ask("be short", [], "one?")
+
+
 def test_a_model_that_cannot_be_loaded():
     with pytest.raises(RuntimeError, match="stopped at once .code 3.*python get_model.py"):
         LanguageModel(FAKE, "broken.gguf")
