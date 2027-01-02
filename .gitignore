@@ -7,3 +7,4 @@ figures/*
 !figures/.gitkeep
 profiles/
 reports/
+models/

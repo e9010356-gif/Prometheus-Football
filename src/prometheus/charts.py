@@ -27,7 +27,7 @@ from matplotlib.patches import Circle, Patch, Rectangle
 from prometheus.display import in_words, number
 from prometheus.drawing import COLORS, NO_DECISION, draw_pitch
 from prometheus.record import that_count
-from prometheus.words import clock_in_words, facts_about, or_before_in_words, what_in_words, when_in_words
+from prometheus.words import WITH, clock_in_words, club, facts_about, half_of, or_before_in_words, what_in_words, when_in_words
 
 # All sizes are in inches. So the pictures look alike, however much is in them.
 WIDE, EDGE = 10.5, 0.3
@@ -43,20 +43,9 @@ VIEW = {"xlim": (-38, 24), "ylim": (-30, 30)}  # the part of the pitch around it
 BEFORE = 4.4             # minutes of room in front of a half for what it remembers of the one before
 SHORT = 5                # seconds: a minute with less play than this does not decide how high a chart is
 HALVES = {1: "first half", 2: "second half"}
-PHASES = {"without": "without the ball", "with": "with the ball"}  # without it a team is easier to read, so that is first
 
 
 # ---------------------------------------------------------------- what is said
-
-def club(record, team):
-    """The name of a team, or "Home team" when nobody knows it."""
-    return record["clubs"][team] if record["clubs"] else f"{team.capitalize()} team"
-
-
-def half_of(record, change):
-    """The half of a change, as the record knows it: how long it is, and more."""
-    return next(half for half in record["halves"] if half["period"] == change["period"])
-
 
 def said(record, change, fact):
     """What a picture says: the headline, what does not fit into it, and when it was. The last two are lists of lines."""
@@ -64,7 +53,7 @@ def said(record, change, fact):
     alone, more = change | {"facts": [fact]}, []
     if about == "metric":
         first, *more = [" → ".join(in_words(fact["metric"], fact[phase][name]) for name in ("was", "now")) + f" {words}"
-                        for phase, words in PHASES.items() if fact[phase]]
+                        for phase, words in WITH.items() if fact[phase]]
         title = f"{whose}: {fact['name'].lower()} {first}"
     elif about == "players":
         times = [move["minute"] for move in fact["moves"]]
@@ -160,13 +149,13 @@ def over_the_clock(record, change, fact, name, high, marks, when=None):
 
     name: what the charts show, high: how high one of them is. Returns the figure, and {phase: axes}
     """
-    phases = [phase for phase in PHASES if fact[phase]]
+    phases = [phase for phase in WITH if fact[phase]]
     strip, wide = LANE * (3 if when else 2), WIDE - LEFT - RIGHT
     fig, place = a_sheet(record, change, fact, strip + (GAP + high) * len(phases) + 0.45, marks)
     what_happens(place(LEFT, 0, wide, strip), record, change["period"], when)
     axes = {phase: place(LEFT, strip + GAP + (GAP + high) * row, wide, high) for row, phase in enumerate(phases)}
     for phase, ax in axes.items():
-        ax.set_ylabel("\n".join(line for words in (name, PHASES[phase]) for line in textwrap.wrap(words, 17)), rotation=0,
+        ax.set_ylabel("\n".join(line for words in (name, WITH[phase]) for line in textwrap.wrap(words, 17)), rotation=0,
                       ha="left", va="center", fontsize=11, color=INK)
         ax.yaxis.set_label_coords((EDGE - LEFT) / wide, 0.5)
         ax.spines[["top", "right", "left"]].set_visible(False)
@@ -186,7 +175,7 @@ def same_clock(fig, begin, end):
 
 def over_time(record, change, fact):
     """A metric has left its level. One dot is one minute, and a larger one has more play behind it."""
-    said_of, color = [fact[phase] for phase in PHASES if fact[phase]], COLORS[fact["team"]]
+    said_of, color = [fact[phase] for phase in WITH if fact[phase]], COLORS[fact["team"]]
     marks = [a_dot(color, "one minute (larger = more play)", 8, alpha=0.5, markeredgewidth=0),
              Line2D([], [], color=color, linewidth=3.5, label="its level")]
     if any(one["usual"] is not None for one in said_of):
@@ -307,7 +296,7 @@ def maps(record, change, fact, rows, marks):
 def on_the_pitch(record, change, fact):
     """Somebody goes to another place. Yellow: who does. The arrow begins at his old place."""
     team, moves, players = fact["team"], fact["moves"], fact["chart"]["players"]
-    phases = [phase for phase in PHASES if any(move["phase"] == phase for move in moves)]
+    phases = [phase for phase in WITH if any(move["phase"] == phase for move in moves)]
     marks = [a_dot(LOOK_HERE, "goes to another place", markeredgecolor="black"),
              a_dot(COLORS[team], "teammate", markeredgecolor="black"),
              a_dot(USUAL, "where he could be if he had not moved", 13, markeredgewidth=0)]
@@ -316,7 +305,7 @@ def on_the_pitch(record, change, fact):
         here = [move for move in moves if move["phase"] == phase]
         a_team(ax, [(one["player"], one[name][phase]) for one in players if one[name] and one[name][phase]], team,
                [move["player"] for move in here])
-        ax.set_title(f"{'Before' if name == 'was' else 'After'}, {PHASES[phase]}", loc="left", fontsize=12, color=INK)
+        ax.set_title(f"{'Before' if name == 'was' else 'After'}, {WITH[phase]}", loc="left", fontsize=12, color=INK)
         for move in here if name == "now" else ():
             was, now = ((ahead + CENTRE, left) for ahead, left in (move["was"], move["now"]))
             if move["usual"] is not None:
@@ -334,11 +323,11 @@ def ten_places(record, change, fact):
     if movers:
         marks.append(a_dot(LOOK_HERE, "who goes to another place", markeredgecolor="black"))
     marks.append(a_dot(USUAL, "where this place could be if nothing had changed", 13, markeredgewidth=0))
-    fig, axes = maps(record, change, fact, [phase for phase in PHASES if fact[phase]], marks)
+    fig, axes = maps(record, change, fact, [phase for phase in WITH if fact[phase]], marks)
     for (phase, name), ax in axes.items():
         was, now = (fact["chart"][phase][which] for which in ("was", "now"))
         a_team(ax, [(one["player"], one["at"]) for one in (was if name == "was" else now)], team, movers)
-        words = f"{HALVES[change['period'] - (name == 'was')].capitalize()}, {PHASES[phase]}"
+        words = f"{HALVES[change['period'] - (name == 'was')].capitalize()}, {WITH[phase]}"
         if name == "now":
             words += f": {fact[phase]['moved']:.1f} m away (usual: up to {fact[phase]['usual']:.1f})"
             for old, new in zip(was, now):
