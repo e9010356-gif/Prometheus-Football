@@ -11,7 +11,9 @@ import numpy as np
 import pytest
 
 import main
-from prometheus.record import FACTS, VERSION, in_lines, load_record, save_record, two_levels, validate_record
+from hand_made_record import a_record
+from prometheus.record import (FACTS, VERSION, in_lines, load_record, save_record, that_count, two_levels,
+                               validate_record)
 from small_match import AHEAD, NAME, small_match
 
 
@@ -189,6 +191,27 @@ def test_what_was_not_played_has_to_prove_nothing(record):
                 fact["with"] = None
     record["changes"][1]["facts"][0]["chart"]["with"] = None
     validate_record(record)
+
+
+def test_the_points_of_a_count_are_exactly_its_answers():
+    record = a_record()                                                           # made up (hand_made_record.py)
+    validate_record(record)
+    change = record["changes"][2]
+    fact, (with_ball, without) = change["facts"][1], record["as_usual"]
+    # At 32:00 nobody has played since 31:00, at 33:00 it is for another reason, and at 20:00 it was before that. The ones of
+    # the first half belong to another half, although their minutes are in there.
+    assert that_count(fact, change, record["as_usual"]) == {"with": [30, 31], "without": [34, 35, 36]}
+    for points in (4, 6):
+        with pytest.raises(ValueError, match="change 3: the chart score"):
+            validate_record(record | {"changes": [*record["changes"][:2], change | {"facts": [fact | {"points": points}]}]})
+    # With a second of play between 31:00 and 32:00 there is something new in that answer.
+    with_ball["age"][with_ball["minute"].index(32)] = 69.0
+    assert that_count(fact, change, record["as_usual"])["with"] == [30, 31, 32]
+    # Exactly on the edge is still as usual. And for another kind of change the other reasons count.
+    without["score"][without["minute"].index(36)] = 1.0
+    assert that_count(fact, change, record["as_usual"])["without"] == [34, 35]
+    assert that_count(fact, change | {"kind": "game"}, record["as_usual"]) == {"with": [33], "without": []}
+    assert that_count(fact | {"team": "away"}, change, record["as_usual"]) == {}
 
 
 # ---------------------------------------------------------------- the form

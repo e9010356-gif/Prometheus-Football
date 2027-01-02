@@ -38,7 +38,7 @@ AROUND = 10  # minutes before a move and after it: the ten who play most of them
 BALL = "ball_depth"
 NO_MATTER = {BALL, "centroid_y"}  # how far up the pitch the ball is says nothing about these two
 SIDES = {phase: slice(2 * number, 2 * number + 2) for number, phase in enumerate(PHASES)}  # columns of player_series()
-ANSWER = ["score", "what", "now", "normal", "confidence", "no_decision"]  # of deviation(): what the chart `score` needs
+ANSWER = ["what", "now", "normal", "confidence", "age", "no_decision"]  # of deviation(): what the chart `score` needs, too
 
 
 def plain(value, places=1):
@@ -320,10 +320,19 @@ def score(home, away):
     return {"home": int(home), "away": int(away)}
 
 
+def how_unusual(value):
+    """A score as it is said. 1 is the edge, and rounding must not take an answer back over it: 1.003 is said as 1.01."""
+    return 1.01 if value > 1 and plain(value, 2) == 1 else plain(value, 2)
+
+
 def as_usual(team, phase, table):
-    """Does a team play as usual? One answer for every minute, as lists: the numbers of the chart `score`."""
+    """Does a team play as usual? One answer for every minute, as lists: the numbers of the chart `score`.
+
+    age: how many seconds ago the newest play behind an answer was. With nothing new it proves nothing new (lasting.py)
+    """
     return {"team": team, "phase": phase, "period": [int(period) for period in table["period"]],
             "minute": [minute(seconds / 60) for seconds in table["timestamp"]],
+            "score": [how_unusual(one) for one in table["score"]],
             **{name: [None if pd.isna(one) else one if isinstance(one, str) else plain(one, 2) for one in table[name]]
                for name in ANSWER}}
 

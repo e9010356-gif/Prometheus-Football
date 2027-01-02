@@ -11,8 +11,8 @@ import pytest
 from hand_made import NAMES, SPOTS, a_normal, a_table, a_team, out_of_view
 from prometheus.change_list import Entry
 from prometheus.changes import PLAYER_NOISE, halves_of, player_moves, team_changes
-from prometheus.evidence import (Players, count_fact, follows_the_ball, in_view, metric_fact, minute, places_fact, plain,
-                                 spot, unseen_since, what_happens)
+from prometheus.evidence import (Players, as_usual, count_fact, follows_the_ball, in_view, metric_fact, minute, places_fact,
+                                 plain, spot, unseen_since, what_happens)
 from prometheus.lasting import PHASES
 from prometheus.normal_profile import MINUTE_NOISE, PLACE_FLOOR, PLACE_LIMIT, RANGE, learn
 from prometheus.record import two_levels
@@ -307,6 +307,16 @@ def test_the_count():
     other = count_fact(row | {"verdict": "open", "with": 8500, "points": 6}, scores)
     assert not other["lasts"] and other["with"] == {"what": "hull_area", "name": "Hull area", "unit": "m²", "now": 612,
                                                     "normal": 800}
+
+
+def test_an_answer_stays_on_its_side_of_the_edge():
+    # 1 is the edge, and above it a team is not as usual. Two digits are enough, but not for 1.0004.
+    table = pd.DataFrame({"period": 2, "timestamp": [60.0 * minute for minute in range(30, 36)], "what": "width",
+                          "score": [0.994, 0.9996, 1.0, 1.0004, 1.234, math.nan], "now": 41.234, "normal": 50.0,
+                          "confidence": "high", "age": [0.04, 60.04, 120.04, 3.0, 4.0, math.nan], "no_decision": None})
+    said = as_usual("home", "with", table)
+    assert said["score"] == [0.99, 1.0, 1.0, 1.01, 1.23, None] and said["age"] == [0.04, 60.04, 120.04, 3.0, 4.0, None]
+    assert said["minute"] == [30, 31, 32, 33, 34, 35] and said["now"][0] == 41.23 and said["no_decision"] == [None] * 6
 
 
 # ---------------------------------------------------------------- what belongs to a whole change

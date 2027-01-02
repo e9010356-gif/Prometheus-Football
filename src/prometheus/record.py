@@ -20,12 +20,13 @@ that one.
   3. A chart has to prove its fact. validate_record() works the numbers of the fact out again, from the chart alone. When
      they are not the same, it refuses the record.
 
-What the parts of a record mean is written down in docs/code.md. evidence.py makes one from the tables of the engine. This
-file only knows its form, and so does everybody who reads one:
+What the parts of a record mean is written down in docs/code.md. evidence.py makes one from the tables of the engine, and
+charts.py draws it. This file only knows its form, and so does everybody who reads one:
 
   validate_record()  has it the right form, and do its charts prove what it says?
   save_record(), load_record()  the file
   two_levels()       what the chart of a metric says about a change
+  that_count()       which answers in the chart of a count are its points
 """
 import json
 import math
@@ -39,7 +40,7 @@ from prometheus.lasting import PHASES, REASONS
 from prometheus.normal_profile import METRICS
 from prometheus.schema import TEAMS
 
-VERSION = 1  # a new number when something is added, or gets another meaning
+VERSION = 2  # a new number when something is added, or gets another meaning
 
 
 # ---------------------------------------------------------------- the form
@@ -92,7 +93,7 @@ FORM = {
         "facts": [FACTS], "before": PART, "after": PART}],
     "as_usual": [{"team": TEAM, "phase": {*PHASES}, "period": [int], "minute": [float], "score": [(float,)],
                   "what": [({*METRICS, "places"},)], "now": [(float,)], "normal": [(float,)],
-                  "confidence": [({"high", "medium", "low"},)], "no_decision": [(str,)]}]}
+                  "confidence": [({"high", "medium", "low"},)], "age": [(float,)], "no_decision": [(str,)]}]}
 
 
 def check(value, form, where):
@@ -144,6 +145,23 @@ def two_levels(chart, phase, begin, end):
     return float(was[0]), float(now[0])
 
 
+def that_count(fact, change, answers):
+    """Which answers are behind a count? {phase: [minute]}, so many of them as the fact has points.
+
+    They say "not as usual" for a reason of this kind. And there is something new in each of them: when nobody has played
+    since the last one, an answer is only said twice (lasting.py). answers: `as_usual` of the record
+    """
+    reasons, found = REASONS["game" if change["kind"] == "game" else "team"], {}
+    for own in answers:
+        if own["team"] == fact["team"]:
+            newest = {}
+            for period, minute, score, what, age in zip(*(own[name] for name in ("period", "minute", "score", "what", "age"))):
+                if period == change["period"] and fact["begin"] <= minute <= fact["end"] and what in reasons and score > 1:
+                    newest.setdefault(round(60 * minute - age, 2), minute)
+            found[own["phase"]] = [*newest.values()]
+    return found
+
+
 def shows(fact, change, answers):
     """Does the chart of a fact show what the fact says? answers: `as_usual` of the record, the numbers of `score`"""
     chart, about = fact["chart"], fact["about"]
@@ -161,11 +179,7 @@ def shows(fact, change, answers):
         return there.keys() == {one["player"] for one in fact["moves"]} and all(
             there[one["player"]][name] and there[one["player"]][name][one["phase"]] == one[name]
             for one in fact["moves"] for name in ("was", "now"))
-    reasons = REASONS["game" if change["kind"] == "game" else "team"]
-    return fact["points"] <= sum(
-        period == change["period"] and fact["begin"] <= minute <= fact["end"] and what in reasons and score >= 1
-        for own in answers if own["team"] == fact["team"]
-        for period, minute, score, what in zip(own["period"], own["minute"], own["score"], own["what"]))
+    return fact["points"] == sum(map(len, that_count(fact, change, answers).values()))
 
 
 def validate_record(record):
